@@ -8,36 +8,54 @@
 
 ## Approach
 
-This is a small independent art task, not a gameplay feature. The existing asset ID and path already provide the replacement seam. Expected implementation diff: one PNG replacement and a small art-guide edit. Keep all checkpoints on this branch; one ticket = one PR.
+This is a small independent art task, not a gameplay feature. The existing asset ID and path already provide the replacement seam. Expected implementation diff: one PNG replacement and a small art-guide edit. Keep all checkpoints on this branch; one ticket = one PR. Use existing regression tests instead of manually replaying the story.
 
-## 1. Capture baseline and collect references
+## 1. Collect references and capture the baseline
 
-- [ ] Start the game from the planning branch before replacing the PNG: `bun install --frozen-lockfile`, `bun run dev`. Use the existing Bun version (packageManager in package.json).
-- [ ] Use a browser MCP to capture the current route mark in Floor 1 West Passages, preferably with the clue visible before bumping it. Save the baseline outside the repository. Record viewport and zoom context for the after capture.
-- [ ] Reference the existing `public/assets/interactables/clue-runes.png`, `recovery-waystone.png`, `sluice-pad.png`, `chest-relic-closed.png`, `lever-off.png`, and Floor 1/2 terrain plus `docs/art/style-guide.md`. Current clue and waystone both use strong cyan accents. The sluice already has a circular cyan vortex.
-- [ ] Use the current art as style reference, not as an instruction to preserve the circular shape. No Linear mockup or attachment exists.
+- [ ] Start the baseline game (before replacing the PNG): `bun install --frozen-lockfile`, `bun run dev`. Use the Bun version in package.json.
+- [ ] Survey all 12 files in `public/assets/interactables/` plus the dungeon floor and art style guide. In particular, `stairs-sealed.png` already has a flat square engraved compass slab; a flat tablet would introduce another ambiguous affordance.
+- [ ] Capture the four baseline scenes using the seeded-save browser MCP method in §4, at the same desktop viewport used for the final shots. No Linear mockup or attachment exists.
 
-## 2. Produce the replacement sprite (art only)
+## 2. Generate and compare the sprite (art only)
 
-- [ ] Use the established image-generation workflow described in the art guide (Codex image tool or equivalent available image generation). Generate a single low rectangular chipped sandstone rune tablet on uniform #FF00FF, using the existing art style. Large incised glyphs, warm muted stone and ivory/ochre accents, dark edges, restrained shading; no blue glow, crystal, ring, text, UI, external shadow or animation.
-- [ ] Process a candidate to a temporary location first, using the registered asset key and the existing script; no catalog change required. Ensure ffmpeg and ffprobe are installed.
+- [ ] Use the established image-generation workflow in the art guide (Codex image tool or equivalent available image generation). Generate a short freestanding sandstone stele with a broad matte face, rounded or chipped top, small visible thickness/base and large incised glyphs, in the top-down three-quarter view. Apparent height roughly half a tile; warm muted stone, ivory/ochre accents, strong dark outline. No flat sealed-stair slab, pedestal crystal, circular plate, ring, portal glow, chest/lid, lever, paired pillars, text, UI or external shadow. Uniform #FF00FF background and no magenta on the figure. Match the established pixel-art style, not the old clue's shape.
+- [ ] Process the candidate to a temporary location first with the existing asset key and script (requires ffmpeg and ffprobe). No catalog change needed.
 
 ```sh
 bun run sprite clue-runes /tmp/raw-clue-runes.png /tmp/clue-runes.png
 ```
 
-- [ ] Inspect the 96×96 output at native size and a scaled one-cell comparison with the current crystal and sluice; check in grayscale for silhouette differences. Revise the candidate if the inscription is too small, the tablet blends into floor, the silhouette looks circular, or the key-color fringe is visible.
-- [ ] Check the PNG dimensions and alpha with the existing tools (ffprobe and an RGBA decode via ffmpeg or equivalent); ensure transparent and opaque pixels exist and no intermediate alpha remains.
-- [ ] Once the candidate meets the design constraints, replace `public/assets/interactables/clue-runes.png` with the exported PNG. Do not include raw generations or alternate candidates.
-- [ ] Update only the relevant dungeon/interactable wording in `docs/art/style-guide.md`: upright cyan crystal for recovery; low warm non-emissive engraved tablet for clues; circular cyan vortex for sluice travel. Keep the rest of the guide intact.
+- [ ] Inspect the 96×96 output for visible glyphs, transparent surroundings, clean edges and no magenta fringe. The sprite pipeline already guarantees hard alpha and exact size; the catalog test checks dimensions. Do not add redundant manual PNG decoding.
+- [ ] Before overwriting the existing file, use the following one-off Bash snippet (run from repo root) to build a grayscale contact sheet on the actual dungeon floor. It creates 32×32 tiles for the candidate and **every** current interactable, including the old clue. No new dependencies or committed tooling. The printed row-major index is the legend.
+
+```bash
+export LC_ALL=C
+sheet_dir=$(mktemp -d)
+i=0
+for sprite in /tmp/clue-runes.png public/assets/interactables/*.png; do
+  printf '%02d %s\n' "$i" "$sprite"
+  ffmpeg -loglevel error -y \
+    -i public/assets/terrain/dungeon-floor.png -i "$sprite" \
+    -filter_complex '[0:v][1:v]overlay=0:0,scale=32:32:flags=neighbor,format=gray' \
+    -frames:v 1 -threads 1 "$sheet_dir/$(printf '%02d' "$i").png" || exit 1
+  i=$((i + 1))
+done
+ffmpeg -loglevel error -y -framerate 1 -i "$sheet_dir/%02d.png" \
+  -vf 'tile=5x3:padding=4:margin=4:color=black' \
+  -frames:v 1 -threads 1 "$sheet_dir/contact-sheet.png"
+printf 'Contact sheet: %s\n' "$sheet_dir/contact-sheet.png"
+```
+
+- [ ] Compare candidate (first tile) against all 12 originals in grayscale at tile scale, especially sealed stairs, chest/gates, waystone and sluice. The stand-up reading face must remain distinct, with no dependence on color. Refine only if the comparison fails. Keep the final contact sheet and its legend outside git for PR evidence.
+- [ ] Replace `public/assets/interactables/clue-runes.png` with the final processed PNG. Do not include raw generations, alternate candidates or the contact sheet.
+- [ ] Update all three relevant passages in `docs/art/style-guide.md` (current lines 42, 75, 85): dungeon guidance, interactable silhouettes, and the shared map-sprite generation prompt. Make the semantics explicit: upright cyan crystal = heal, cyan ring/vortex = travel, short non-emissive matte inscription = read. Replace "glowing cyan rune magic" in the shared prompt with "cyan crystal and portal magic, matte inscribed stone". Leave other guidance intact.
 
 ## 3. Validate the existing contract
 
-- [ ] No `ASSET_PATHS` edit, new key or change to `WorldScene`, maps, gameplay, UI or saves. Check the diff for this; confirm recovery-waystone and sluice-pad binaries are unchanged.
-- [ ] Run the existing catalog asset test, then the normal gates:
+- [ ] Verify the only implementation files changed are the clue PNG and art guide; recovery-waystone and sluice-pad bytes, all other PNGs, catalog, renderer, maps, gameplay, UI and saves are unchanged.
+- [ ] Run the existing asset test through the normal unit suite and all normal gates:
 
 ```sh
-bunx vitest run src/phaser/assets.test.ts
 bun run typecheck
 bun run lint
 bun run format:check
@@ -46,22 +64,41 @@ bun run test:e2e
 bun run build
 ```
 
-- [ ] Reuse the existing browser regression in `tests/e2e/cross-floor.spec.ts`: the explorer chapter reads `floor1-route-mark` and checks `floor1-route-mark-seen`; the later chapter reads `floor2-paired-release-ledger` and drinks `floor2-service-waystone` via `clearServiceWing`. `Journey.expectBump` and the save/HUD sync checks already exercise the rule path. The deep-floor journey exercises sluice travel. Do not add a redundant full journey, brittle pixel snapshot, or test-only game API for one PNG.
+- [ ] Existing `tests/e2e/cross-floor.spec.ts` explorer chapters read `floor1-route-mark`, check `floor1-route-mark-seen`, read the Floor 2 ledger, and drink the village/service waystones. `Journey.expectBump` and `expectInSync` compare the effects and saved state. `src/game/actions.test.ts` and `src/phaser/assets.test.ts` cover reward/fact and asset behavior, including consumed waystones vanishing; deep-floor journeys cover sluice travel. No extra journey, pixel snapshot or debug API is necessary.
 
-## 4. End-to-end acceptance via browser MCP
+## 4. Efficient end-to-end acceptance via browser MCP
 
-Use desktop Chromium (the existing Playwright project), a real running game and browser MCP keyboard/input/screenshot capabilities. One web platform is sufficient. Follow the existing explorer route or start from a valid save prepared with the existing journey approach (no new debug hook). Keep baseline and final screenshots at the same viewport; take a second final screenshot at a smaller supported browser viewport.
+Use one real desktop Chromium browser platform and the browser MCP's page evaluation, keyboard and screenshot capabilities. Seed each scene using the **existing save boundary** (see `src/game/save.ts` and `tests/e2e/journey.ts`); no story walk or new runtime hook. Open the local app on its own origin in an isolated browser context, set `localStorage['eridanus.save']` to the JSON snapshot, reload and confirm the correct map renders without an invalid-save screen. Use the same scene, viewport and camera for baseline and final shots. After the sprite swap reload from the new build and ensure its asset is not cached from the baseline.
 
-| Scenario | Actions and expected result |
-| --- | --- |
-| Floor 1 West Passages | Navigate to `floor1-route-mark` (7, 11). Screenshot the warm rectangular inscribed tablet before bumping. Compare to baseline: no blue glow or circular compass silhouette; strong contrast with ruin floor. Record HP, bump into clue, verify clue message and note `floor1-route-mark-seen`, and unchanged HP. Dismiss, bump again and confirm no HP change, no duplicate note and sprite still visible. |
-| Recovery | Before drinking `village-waystone` (16, 8) or `floor2-service-waystone` (19, 15), capture the unchanged upright cyan crystal. Read HP, bump and verify reward message and exact +70 or +150 HP respectively. Verify crystal disappears, then re-enter tile without a second heal. |
-| Shared clue | Inspect `floor2-paired-release-ledger` (1, 13); the same replacement tablet appears, and bumping still opens the clue. At a narrower viewport verify glyph/silhouette legibility and no neighboring-cell overlap or clipping. |
-| Other interactables | Compare with the unchanged `sluice-pad.png` at native/tile scale (or capture in-game Floor 6 if reachable from the existing deep-floor journey). The circular vortex, standing crystal and rectangular inscription remain visibly different, including without hue. |
+Use this snapshot shape (based on `createInitialGameState`), replacing mapId/tile for each row:
 
-- [ ] Use the real HUD `[data-stat="hp"]`, effect display (`data-testid="effect"`, `data-effect`) and journal note identifiers (open the Notes tab if needed) to record observed outcomes. Browser screenshots, not asset previews alone, are the visual gate; no human acceptance.
-- [ ] Post the before/after Floor 1 images, crystal and second clue screenshots, and the MCP observations/HP values in the PR description or comment; keep screenshot files and raw generations out of git. Record CI results and any limitation rather than claiming a pass without evidence.
-- [ ] Mark the same draft PR ready only after the design acceptance criteria and normal gates are satisfied.
+```json
+{
+  "mapId": "floor1",
+  "tile": { "x": 8, "y": 11 },
+  "player": { "hp": 30, "attack": 10, "defense": 2, "agility": 5, "gold": 0 },
+  "trades": 0,
+  "openedRewardIds": [],
+  "defeatedEnemyIds": [],
+  "openedShortcutIds": [],
+  "itemIds": [],
+  "factIds": ["main-missing-person-lead"],
+  "discoveredSectionIds": []
+}
+```
+
+The fact is a valid unrelated fact that suppresses the first-run help panel without pre-reading the clue. The four starting positions below are floor cells with no blocking entity, checked against the current authored layouts. Empty reward ids keep the crystal visible. Floor 6 does not require completing the story for a seeded visual-only scene.
+
+| Target | Seed map / hero tile | Expected screenshot |
+| --- | --- | --- |
+| Floor 1 route mark at (7, 11) | floor1 / (8, 11) | Short warm stele and engraved face read clearly in the West Passages; no circular blue compass or flat sealed-stair shape. |
+| Floor 2 paired-release ledger at (1, 13) | floor2 / (2, 13) | Same replacement sprite, readable against the ruin floor. |
+| Village waystone at (16, 8) | village / (15, 8) | Unchanged tall cyan crystal, clearly different from the clue. |
+| Floor 6 north-tank pad at (1, 7) | floor6 / (1, 6) | Unchanged flat circular cyan vortex, clearly different from the clue. |
+
+- [ ] Capture all four scenes on baseline and final build at e.g. 1280×720; then capture the final Floor 1 clue at a narrower supported viewport (e.g. 800×600). Keep the clue visible, without HUD or message overlays covering it. Compare actual game screenshots for readability, clipping, overlap and texture/fringe issues. The grayscale sheet is the silhouette gate; screenshots are the runtime visual gate.
+- [ ] On the final build, perform only two quick MCP smoke interactions from the seeded positions: press Left at the Floor 1 route mark, confirm `data-effect="clue"`, note `floor1-route-mark-seen` (in Notes if needed) and unchanged HP 30; press Right from the separately seeded village position, confirm `data-effect="reward"`, HP 100 (+70), and disappearance of the crystal. Record real HUD/effect observations. Do not manually replay fights, loot, re-bumps or deep-floor traversal; leave full behavior regression to existing tests.
+- [ ] Post the contact sheet with ordering legend, baseline/final screenshots (including narrow viewport), smoke observations and CI results in the PR description or comment. Keep evidence files out of git. No human acceptance gate. Mark this same draft PR ready only when all acceptance checks pass.
 
 ## Expected final diff
 
