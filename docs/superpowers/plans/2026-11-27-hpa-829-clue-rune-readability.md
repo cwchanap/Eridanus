@@ -1,6 +1,6 @@
 # HPA-829 — Clue rune readability implementation plan
 
-> **Status:** Proposed; documentation-only initial commit(s). Finish the work in this same draft PR.
+> **Status:** Complete — implemented in PR #42; the checkpoints below record the delivered sprite and style-guide work. Acceptance evidence is recorded in the PR description.
 >
 > **Design:** [Clue rune readability design](../specs/2026-11-27-hpa-829-clue-rune-readability-design.md)
 >
@@ -12,14 +12,14 @@ This is a small independent art task, not a gameplay feature. The existing asset
 
 ## 1. Collect references and capture the baseline
 
-- [ ] Start the baseline game (before replacing the PNG): `bun install --frozen-lockfile`, `bun run dev`. Use the Bun version in package.json.
-- [ ] Survey all 12 files in `public/assets/interactables/` plus the dungeon floor and art style guide. In particular, `stairs-sealed.png` already has a flat square engraved compass slab; a flat tablet would introduce another ambiguous affordance.
-- [ ] Capture the three baseline scenes using the seeded-save browser MCP method in §4, at the same desktop viewport used for the final shots. No Linear mockup or attachment exists.
+- [x] Start the baseline game (before replacing the PNG): `bun install --frozen-lockfile`, `bun run dev`. Use the Bun version in package.json.
+- [x] Survey all 12 files in `public/assets/interactables/` plus the dungeon floor and art style guide. In particular, `stairs-sealed.png` already has a flat square engraved compass slab; a flat tablet would introduce another ambiguous affordance.
+- [x] Capture the three baseline scenes using the seeded-save browser MCP method in §4, at the same desktop viewport used for the final shots. No Linear mockup or attachment exists.
 
 ## 2. Generate and compare the sprite (art only)
 
-- [ ] Use the established image-generation workflow in the art guide (Codex image tool or equivalent available image generation). Generate a short freestanding sandstone stele with a broad matte face, rounded or chipped top, small visible thickness/base and large incised glyphs, in the top-down three-quarter view. Favor a compact upright or near-square figure with a broad readable face; final apparent height about two-thirds of a tile after the size fix-up below. Warm muted stone, ivory/ochre accents, strong dark outline. No flat sealed-stair slab, pedestal crystal, circular plate, ring, portal glow, chest/lid, lever, paired pillars, text, UI or external shadow. Uniform #FF00FF background and no magenta on the figure. Match the established pixel-art style, not the old clue's shape.
-- [ ] Process the candidate to a temporary location first with the existing asset key and script (requires ffmpeg and ffprobe). No catalog change needed. The processor's figureSquare crops the opaque bounds and scales the longest axis to 96 px, so transparent margins in the raw image alone will not make a short stele. Follow the existing npc-child precedent: nearest-neighbor shrink the resulting 96×96 canvas to 64×64, then bottom-center pad onto a transparent 96×96 canvas. This leaves 16 px of minimum side margin and 32 px of top margin, keeps hard alpha and the bottom alignment, and avoids a full-tile-tall stone. Use the padded file for the contact sheet and final replacement.
+- [x] Use the established image-generation workflow in the art guide (Codex image tool or equivalent available image generation). Generate a short freestanding sandstone stele with a broad matte face, rounded or chipped top, small visible thickness/base and large incised glyphs, in the top-down three-quarter view. Favor a compact upright or near-square figure with a broad readable face; final apparent height about two-thirds of a tile after the size fix-up below. Warm muted stone, ivory/ochre accents, strong dark outline. No flat sealed-stair slab, pedestal crystal, circular plate, ring, portal glow, chest/lid, lever, paired pillars, text, UI or external shadow. Uniform #FF00FF background and no magenta on the figure. Match the established pixel-art style, not the old clue's shape.
+- [x] Process the candidate to a temporary location first with the existing asset key and script (requires ffmpeg and ffprobe). No catalog change needed. The processor's figureSquare crops the opaque bounds and scales the longest axis to 96 px, so transparent margins in the raw image alone will not make a short stele. Follow the existing npc-child precedent: nearest-neighbor shrink the resulting 96×96 canvas to 64×64, then bottom-center pad onto a transparent 96×96 canvas. This leaves 16 px of minimum side margin and 32 px of top margin, keeps hard alpha and the bottom alignment, and avoids a full-tile-tall stone. Use the padded file for the contact sheet and final replacement.
 
 ```sh
 bun run sprite clue-runes /tmp/raw-clue-runes.png /tmp/clue-runes-full.png
@@ -28,8 +28,8 @@ ffmpeg -loglevel error -y -i /tmp/clue-runes-full.png \
   -frames:v 1 -threads 1 /tmp/clue-runes.png
 ```
 
-- [ ] Inspect the padded 96×96 output for a compact approximately 64 px tall reading face, visible glyphs, transparent top and side margins, bottom-center alignment, clean edges and no magenta fringe. Nearest-neighbor resizing of the processor's hard-alpha output plus transparent padding preserves binary alpha; the catalog test checks dimensions. Do not add redundant manual PNG decoding.
-- [ ] Before overwriting the existing file, use the following one-off Bash snippet (run from repo root) to build a grayscale contact sheet on the actual dungeon floor. It creates 32×32 tiles for the candidate and **every** current interactable, including the old clue. No new dependencies or committed tooling. The printed row-major index is the legend.
+- [x] Inspect the padded 96×96 output for a compact approximately 64 px tall reading face, visible glyphs, transparent top and side margins, bottom-center alignment, clean edges and no magenta fringe. Nearest-neighbor resizing of the processor's hard-alpha output plus transparent padding preserves binary alpha; the catalog test checks dimensions. Do not add redundant manual PNG decoding.
+- [x] Before overwriting the existing file, use the following one-off Bash snippet (run from repo root) to build a grayscale contact sheet on the actual dungeon floor. It creates 32×32 tiles for the candidate and **every** current interactable, including the old clue. No new dependencies or committed tooling. The printed row-major index is the legend.
 
 ```bash
 export LC_ALL=C
@@ -49,9 +49,9 @@ ffmpeg -loglevel error -y -framerate 1 -i "$sheet_dir/%02d.png" \
 printf 'Contact sheet: %s\n' "$sheet_dir/contact-sheet.png"
 ```
 
-- [ ] Compare candidate (first tile) against all 12 originals in grayscale at tile scale, especially sealed stairs, chest/gates, waystone and sluice. The stand-up reading face must remain distinct, with no dependence on color. Refine only if the comparison fails. Keep the final contact sheet and its legend outside git for PR evidence.
-- [ ] Replace `public/assets/interactables/clue-runes.png` with the final processed PNG. Do not include raw generations, alternate candidates or the contact sheet.
-- [ ] Update `docs/art/style-guide.md` at the three existing passages (current lines 42, 75, 85) and the size fix-up note (line 89):
+- [x] Compare candidate (first tile) against all 12 originals in grayscale at tile scale, especially sealed stairs, chest/gates, waystone and sluice. The stand-up reading face must remain distinct, with no dependence on color. Refine only if the comparison fails. Keep the final contact sheet and its legend outside git for PR evidence.
+- [x] Replace `public/assets/interactables/clue-runes.png` with the final processed PNG. Do not include raw generations, alternate candidates or the contact sheet.
+- [x] Update `docs/art/style-guide.md` at the three existing passages (current lines 42, 75, 85) and the size fix-up note (line 89):
   - Dungeon guidance: cyan magical accents belong on magical interactables such as waystones, sluice pads, gates and relic chests, not clue stones. Do not imply cyan is exclusive to recovery and travel; existing gates/chests/mechanisms retain their accents.
   - Interactables: upright cyan crystal = heal; cyan ring/vortex = travel; short non-emissive matte inscription = read. Shape and context carry the meaning, not color alone.
   - Shared generation prompt: replace "glowing cyan rune magic" with "cyan crystal, portal and magical mechanism accents; matte inscribed clue stones".
@@ -59,8 +59,8 @@ printf 'Contact sheet: %s\n' "$sheet_dir/contact-sheet.png"
 
 ## 3. Validate the existing contract
 
-- [ ] Verify the only implementation files changed are the clue PNG and art guide; recovery-waystone and sluice-pad bytes, all other PNGs, catalog, renderer, maps, gameplay, UI and saves are unchanged.
-- [ ] Run the existing asset test through the normal unit suite and all normal gates:
+- [x] Verify the only implementation files changed are the clue PNG and art guide; recovery-waystone and sluice-pad bytes, all other PNGs, catalog, renderer, maps, gameplay, UI and saves are unchanged.
+- [x] Run the existing asset test through the normal unit suite and all normal gates:
 
 ```sh
 bun run typecheck
@@ -71,7 +71,7 @@ bun run test:e2e
 bun run build
 ```
 
-- [ ] Existing `tests/e2e/cross-floor.spec.ts` explorer chapters read `floor1-route-mark`, check `floor1-route-mark-seen`, read the Floor 2 ledger, and drink the village/service waystones. `Journey.expectBump` and `expectInSync` compare the effects and saved state. `src/game/actions.test.ts` and `src/phaser/assets.test.ts` cover reward/fact and asset behavior, including consumed waystones vanishing; deep-floor journeys cover sluice travel. No extra journey, pixel snapshot or debug API is necessary.
+- [x] Existing `tests/e2e/cross-floor.spec.ts` explorer chapters read `floor1-route-mark`, check `floor1-route-mark-seen`, read the Floor 2 ledger, and drink the village/service waystones. `Journey.expectBump` and `expectInSync` compare the effects and saved state. `src/game/actions.test.ts` and `src/phaser/assets.test.ts` cover reward/fact and asset behavior, including consumed waystones vanishing; deep-floor journeys cover sluice travel. No extra journey, pixel snapshot or debug API is necessary.
 
 ## 4. Efficient end-to-end acceptance via browser MCP
 
@@ -102,9 +102,9 @@ The fact is a valid unrelated fact that suppresses the first-run help panel with
 | Village waystone at (16, 8)                                                                                          | village / (15, 8)    | Unchanged tall cyan crystal, clearly different from the clue.                                                                                                                                        |
 | Floor 6 inlet comparison: pad notice (7, 11), inlet waystone (3, 11), inlet pad (5, 7) and settling-west pad (9, 11) | floor6 / (5, 9)      | All four visible together on the same blue-gray dungeon terrain at 1280×720: short matte clue, tall cyan recovery crystal and circular cyan vortices, with distinct silhouettes and readable glyphs. |
 
-- [ ] Capture all three scenes on baseline and final build at 1280×720 (the Floor 6 comparison is composed for this viewport); then capture the final Floor 1 clue at a narrower supported viewport (e.g. 800×600). Keep the clue visible, without HUD or message overlays covering it. Compare actual game screenshots for readability, clipping, overlap and texture/fringe issues. The grayscale sheet is the silhouette gate; screenshots are the runtime visual gate. Floor 6 now supplies the second dungeon clue and the side-by-side comparison, so no separate Floor 2 screenshot is required.
-- [ ] On the final build, perform only two quick MCP smoke interactions from the seeded positions: press Left at the Floor 1 route mark, confirm `data-effect="clue"`, note `floor1-route-mark-seen` (in Notes if needed) and unchanged HP 30; press Right from the separately seeded village position, confirm `data-effect="reward"`, HP 100 (+70), and disappearance of the crystal. Record real HUD/effect observations. Do not manually replay fights, loot, re-bumps or deep-floor traversal; leave full behavior regression to existing tests.
-- [ ] Post the contact sheet with ordering legend, baseline/final screenshots (including narrow viewport), smoke observations and CI results in the PR description or comment. Keep evidence files out of git. No human acceptance gate. Mark this same draft PR ready only when all acceptance checks pass.
+- [x] Capture all three scenes on baseline and final build at 1280×720 (the Floor 6 comparison is composed for this viewport); then capture the final Floor 1 clue at a narrower supported viewport (e.g. 800×600). Keep the clue visible, without HUD or message overlays covering it. Compare actual game screenshots for readability, clipping, overlap and texture/fringe issues. The grayscale sheet is the silhouette gate; screenshots are the runtime visual gate. Floor 6 now supplies the second dungeon clue and the side-by-side comparison, so no separate Floor 2 screenshot is required.
+- [x] On the final build, perform only two quick MCP smoke interactions from the seeded positions: press Left at the Floor 1 route mark, confirm `data-effect="clue"`, note `floor1-route-mark-seen` (in Notes if needed) and unchanged HP 30; press Right from the separately seeded village position, confirm `data-effect="reward"`, HP 100 (+70), and disappearance of the crystal. Record real HUD/effect observations. Do not manually replay fights, loot, re-bumps or deep-floor traversal; leave full behavior regression to existing tests.
+- [x] Post the contact sheet with ordering legend, baseline/final screenshots (including narrow viewport), smoke observations and CI results in the PR description or comment. Keep evidence files out of git. No human acceptance gate. Mark this same draft PR ready only when all acceptance checks pass.
 
 ## Expected final diff
 

@@ -1,6 +1,6 @@
 # HPA-829 — Distinguish clue runes from recovery waystones
 
-> **Status:** Proposed; documentation-only planning checkpoint.
+> **Status:** Implemented design; delivered in PR #42 with the clue sprite and style-guide changes. This supersedes the original documentation-only planning checkpoint. Acceptance evidence is recorded in the PR description.
 >
 > **Linear:** https://linear.app/cwchanap/issue/HPA-829/clue-rune-stones-look-like-waystone-heal-crystals
 >
