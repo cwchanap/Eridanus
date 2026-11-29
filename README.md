@@ -18,6 +18,7 @@ bun run typecheck
 bun run lint
 bun run format:check
 bun run test:unit
+bun run test:unit:coverage # writes coverage/lcov.info
 bun run test:e2e
 bun run build
 ```
