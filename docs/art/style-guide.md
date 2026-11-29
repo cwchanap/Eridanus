@@ -39,7 +39,7 @@ Keep object identity, camera angle, line weight, and lighting consistent across 
 ## Dungeon guidance
 
 - Cool ancient ruin language using blue-gray/slate stone.
-- Cyan magical accents are reserved for interactables such as waystones or clue runes.
+- Cyan magical accents belong on magical interactables such as waystones, sluice pads, gates and relic chests, not clue stones. They do not mean heal or travel on their own; existing gates, chests and other mechanisms keep their accents.
 - Dungeon walls use repeatable masonry blocks rather than room-frame artwork.
 - Enemy silhouettes should read darker and more armored than friendly characters.
 
@@ -72,7 +72,7 @@ assets/enemies/ruin-guard-idle-1.png
 ## Interactables
 
 - Stairs up/down differ primarily by geometry/lightness, not labels.
-- Recovery waystone and clue runes share cyan accents but distinct silhouettes.
+- Upright cyan crystal = heal; cyan ring or vortex = travel; short non-emissive matte inscription = read. Shape and context carry the meaning, not colour alone.
 - Shortcut gate closed/open is the same object with a physical open state.
 - Relic chest closed/open is the same object with a physical open state.
 
@@ -82,11 +82,11 @@ All 31 map PNGs were generated with the Codex CLI's built-in image tool, as shee
 
 Characters and objects were drawn on a flat #FF00FF background with wide gaps between figures, in this style:
 
-> Crisp 16-bit JRPG pixel art in the SNES era, top-down 3/4 view like classic Dragon Quest / Final Fantasy overworld sprites, chibi proportions (big head, small body), light from the upper left, a dark 1-pixel outline around every figure, rich but limited palette, clean hard pixel edges with no anti-aliasing blur. Fantasy setting: a starry-night world of ancient ruins, a stone village and a ruined tower of dark blue-grey stone with glowing cyan rune magic and gold accents.
+> Crisp 16-bit JRPG pixel art in the SNES era, top-down 3/4 view like classic Dragon Quest / Final Fantasy overworld sprites, chibi proportions (big head, small body), light from the upper left, a dark 1-pixel outline around every figure, rich but limited palette, clean hard pixel edges with no anti-aliasing blur. Fantasy setting: a starry-night world of ancient ruins, a stone village and a ruined tower of dark blue-grey stone with cyan crystal, portal and magical mechanism accents; matte inscribed clue stones and gold accents.
 
 Terrain asked for a square texture that fills the image edge to edge, viewed straight down, and is seamlessly tileable on all four edges; walls clearly heavier and darker than their floor.
 
-Fix-ups worth repeating: `player-west` is an exact mirror of `player-east`; `npc-child` is scaled to 72 px and set bottom-centre in its cell so it stands shorter than the adults.
+Fix-ups worth repeating: `player-west` is an exact mirror of `player-east`; `npc-child` is scaled to 72 px and set bottom-centre in its cell so it stands shorter than the adults; `clue-runes` is nearest-neighbour resized to 64×64 and padded bottom-centre onto its transparent 96×96 cell, so the stele stands about two-thirds of a tile high.
 
 ## One cell per sprite
 
