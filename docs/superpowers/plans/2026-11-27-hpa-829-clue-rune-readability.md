@@ -19,20 +19,24 @@ This is a small independent art task, not a gameplay feature. The existing asset
 ## 2. Generate and compare the sprite (art only)
 
 - [x] Use the established image-generation workflow in the art guide (Codex image tool or equivalent available image generation). Generate a short freestanding sandstone stele with a broad matte face, rounded or chipped top, small visible thickness/base and large incised glyphs, in the top-down three-quarter view. Favor a compact upright or near-square figure with a broad readable face; final apparent height about two-thirds of a tile after the size fix-up below. Warm muted stone, ivory/ochre accents, strong dark outline. No flat sealed-stair slab, pedestal crystal, circular plate, ring, portal glow, chest/lid, lever, paired pillars, text, UI or external shadow. Uniform #FF00FF background and no magenta on the figure. Match the established pixel-art style, not the old clue's shape.
-- [x] Process the candidate to a temporary location first with the existing asset key and script (requires ffmpeg and ffprobe). No catalog change needed. The processor's figureSquare crops the opaque bounds and scales the longest axis to 96 px, so transparent margins in the raw image alone will not make a short stele. Follow the existing npc-child precedent: nearest-neighbor shrink the resulting 96×96 canvas to 64×64, then bottom-center pad onto a transparent 96×96 canvas. This leaves 16 px of minimum side margin and 32 px of top margin, keeps hard alpha and the bottom alignment, and avoids a full-tile-tall stone. Use the padded file for the contact sheet and final replacement.
+- [x] Process the candidate to a temporary location first with the existing asset key and script (requires ffmpeg and ffprobe). No catalog change needed. The processor's figureSquare crops the opaque bounds and scales the longest axis to 96 px, so transparent margins in the raw image alone will not make a short stele. The first 96→64 nearest-neighbour shrink was rejected in review because it dropped contour pixels; it is not the `npc-child` method and must not be repeated. Finish the figure at its final small pixel size instead: use the processed sprite as source material, broaden the reading face to 52×64 within a 64×64 working square, mute the sandstone, repaint bold ivory/ochre inscription strokes, restore a continuous dark outline and hard alpha, then bottom-center pad the working square onto a transparent 96×96 canvas. This leaves 22 px of side margin and 32 px of top margin, keeps the bottom alignment, and avoids a full-tile-tall stone. Use the padded file for the contact sheet and final replacement.
 
 ```sh
 bun run sprite clue-runes /tmp/raw-clue-runes.png /tmp/clue-runes-full.png
-ffmpeg -loglevel error -y -i /tmp/clue-runes-full.png \
-  -vf 'format=rgba,scale=64:64:flags=neighbor,pad=96:96:16:32:color=black@0,format=rgba' \
+# Finish /tmp/clue-runes-working.png at 64×64 art resolution, then pad only:
+ffmpeg -loglevel error -y -i /tmp/clue-runes-working.png \
+  -vf 'format=rgba,pad=96:96:16:32:color=black@0,format=rgba' \
   -frames:v 1 -threads 1 /tmp/clue-runes.png
 ```
 
-- [x] Inspect the padded 96×96 output for a compact approximately 64 px tall reading face, visible glyphs, transparent top and side margins, bottom-center alignment, clean edges and no magenta fringe. Nearest-neighbor resizing of the processor's hard-alpha output plus transparent padding preserves binary alpha; the catalog test checks dimensions. Do not add redundant manual PNG decoding.
-- [x] Before overwriting the existing file, use the following one-off Bash snippet (run from repo root) to build a grayscale contact sheet on the actual dungeon floor. It creates 32×32 tiles for the candidate and **every** current interactable, including the old clue. No new dependencies or committed tooling. The printed row-major index is the legend.
+- [x] Inspect the padded 96×96 output for a compact approximately 64 px tall by 52 px wide reading face, bold visible glyphs, transparent top and side margins, bottom-center alignment, a continuous dark outer contour, clean edges and no magenta fringe. Transparent padding preserves binary alpha; the catalog test checks dimensions.
+- [x] Before overwriting the existing file, write the following one-off script to `/tmp/clue-contact-sheet.sh` and run `bash /tmp/clue-contact-sheet.sh` from the repo root to build a grayscale contact sheet on the actual dungeon floor. Running it as a child Bash script works from fish or Bash, keeps the locale change scoped to the script, and ensures an ffmpeg failure cannot close the interactive shell. It creates 32×32 tiles for the candidate and **every** current interactable, including the old clue. No new dependencies or committed tooling. The printed row-major index is the legend.
 
 ```bash
+#!/usr/bin/env bash
+set -euo pipefail
 export LC_ALL=C
+
 sheet_dir=$(mktemp -d)
 i=0
 for sprite in /tmp/clue-runes.png public/assets/interactables/*.png; do
@@ -40,7 +44,7 @@ for sprite in /tmp/clue-runes.png public/assets/interactables/*.png; do
   ffmpeg -loglevel error -y \
     -i public/assets/terrain/dungeon-floor.png -i "$sprite" \
     -filter_complex '[0:v][1:v]overlay=0:0,scale=32:32:flags=neighbor,format=gray' \
-    -frames:v 1 -threads 1 "$sheet_dir/$(printf '%02d' "$i").png" || exit 1
+    -frames:v 1 -threads 1 "$sheet_dir/$(printf '%02d' "$i").png"
   i=$((i + 1))
 done
 ffmpeg -loglevel error -y -framerate 1 -i "$sheet_dir/%02d.png" \
@@ -51,11 +55,13 @@ printf 'Contact sheet: %s\n' "$sheet_dir/contact-sheet.png"
 
 - [x] Compare candidate (first tile) against all 12 originals in grayscale at tile scale, especially sealed stairs, chest/gates, waystone and sluice. The stand-up reading face must remain distinct, with no dependence on color. Refine only if the comparison fails. Keep the final contact sheet and its legend outside git for PR evidence.
 - [x] Replace `public/assets/interactables/clue-runes.png` with the final processed PNG. Do not include raw generations, alternate candidates or the contact sheet.
-- [x] Update `docs/art/style-guide.md` at the three existing passages (current lines 42, 75, 85) and the size fix-up note (line 89):
+- [x] Update `docs/art/style-guide.md` at the affected passages:
   - Dungeon guidance: cyan magical accents belong on magical interactables such as waystones, sluice pads, gates and relic chests, not clue stones. Do not imply cyan is exclusive to recovery and travel; existing gates/chests/mechanisms retain their accents.
   - Interactables: upright cyan crystal = heal; cyan ring/vortex = travel; short non-emissive matte inscription = read. Shape and context carry the meaning, not color alone.
-  - Shared generation prompt: replace "glowing cyan rune magic" with "cyan crystal, portal and magical mechanism accents; matte inscribed clue stones".
-  - Fix-ups worth repeating: document `clue-runes` as a 64×64 nearest-neighbor resized sprite bottom-center padded onto its transparent 96×96 cell, alongside `npc-child`. Leave other guidance intact.
+  - Runtime scale: stand-up props fill their cell unless a documented fix-up gives a deliberate smaller size.
+  - Shared generation prompt: replace "glowing cyan rune magic" with "cyan crystal, portal and magical mechanism accents; matte inscribed clue stones with no cyan or metallic gold trim".
+  - Map sprites: correct the count to the 41 `ASSET_PATHS` entries and distinguish the additional hero walk frames from catalog entries.
+  - Fix-ups worth repeating: document `clue-runes` as a 52×64 final-pixel-size figure bottom-center padded onto its transparent 96×96 cell, warn against the 96→64 nearest-neighbour shrink, and do not present it as the `npc-child` resize method. Leave other guidance intact.
 
 ## 3. Validate the existing contract
 
