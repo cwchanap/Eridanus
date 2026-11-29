@@ -10,7 +10,7 @@ Keep future additions visually simple enough to remain readable without hover te
 
 - Logical tile size remains 32 world units (`TILE_SIZE`).
 - Every map PNG (terrain, characters, enemies, interactables) is exactly 96×96 (`ART_SIZE`, 3×), so it stays sharp under the 3× camera. `WorldScene` draws each one at `TILE_SIZE`, so every sprite fits exactly one grid cell (HPA-442). Nothing may spill into a neighbouring tile.
-- Characters and stand-up props are bottom-center aligned and fill their cell. Do not add per-entity pixel offsets to compensate for poor source cropping.
+- Characters and stand-up props are bottom-center aligned and fill their cell unless a fix-up note below gives a deliberate smaller size. Do not add per-entity pixel offsets to compensate for poor source cropping.
 - Collision and interaction remain tile-based; visual canvas size never changes gameplay footprint.
 
 ## Texture filtering
@@ -78,15 +78,15 @@ assets/enemies/ruin-guard-idle-1.png
 
 ## Map sprites (96×96, Codex)
 
-All 31 map PNGs were generated with the Codex CLI's built-in image tool, as sheets (hero facings, villagers, enemies, objects) plus one image per terrain tile, then cut apart and run through `bun run sprite <key> <raw.png>` (`scripts/process-sprite.ts`). It keys out the background colour sampled from the corners, crops square to the figure (centred, standing on the bottom edge), area-downscales to 96×96 and makes alpha strictly 0 or 255. Terrain is centre-cropped and stays opaque.
+The 41 `ASSET_PATHS` map sprites were generated with the Codex CLI's built-in image tool, as sheets (hero facings, villagers, enemies, objects) plus one image per terrain tile, then cut apart and run through `bun run sprite <key> <raw.png>` (`scripts/process-sprite.ts`). The hero walk frames are additional files beside those catalog entries. The processor keys out the background colour sampled from the corners, crops square to the figure (centred, standing on the bottom edge), area-downscales to 96×96 and makes alpha strictly 0 or 255. Terrain is centre-cropped and stays opaque.
 
 Characters and objects were drawn on a flat #FF00FF background with wide gaps between figures, in this style:
 
-> Crisp 16-bit JRPG pixel art in the SNES era, top-down 3/4 view like classic Dragon Quest / Final Fantasy overworld sprites, chibi proportions (big head, small body), light from the upper left, a dark 1-pixel outline around every figure, rich but limited palette, clean hard pixel edges with no anti-aliasing blur. Fantasy setting: a starry-night world of ancient ruins, a stone village and a ruined tower of dark blue-grey stone with cyan crystal, portal and magical mechanism accents; matte inscribed clue stones and gold accents.
+> Crisp 16-bit JRPG pixel art in the SNES era, top-down 3/4 view like classic Dragon Quest / Final Fantasy overworld sprites, chibi proportions (big head, small body), light from the upper left, a dark 1-pixel outline around every figure, rich but limited palette, clean hard pixel edges with no anti-aliasing blur. Fantasy setting: a starry-night world of ancient ruins, a stone village and a ruined tower of dark blue-grey stone with cyan crystal, portal and magical mechanism accents; matte inscribed clue stones with no cyan or metallic gold trim.
 
 Terrain asked for a square texture that fills the image edge to edge, viewed straight down, and is seamlessly tileable on all four edges; walls clearly heavier and darker than their floor.
 
-Fix-ups worth repeating: `player-west` is an exact mirror of `player-east`; `npc-child` is scaled to 72 px and set bottom-centre in its cell so it stands shorter than the adults; `clue-runes` is nearest-neighbour resized to 64×64 and padded bottom-centre onto its transparent 96×96 cell, so the stele stands about two-thirds of a tile high.
+Fix-ups worth repeating: `player-west` is an exact mirror of `player-east`; `npc-child` is scaled to 72 px and set bottom-centre in its cell so it stands shorter than the adults; `clue-runes` uses a deliberately smaller 52×64 figure, bottom-centre padded onto its transparent 96×96 cell, so the stele stands about two-thirds of a tile high with a broad reading face. Prepare small figures at their final pixel size (or repaint them there) instead of nearest-neighbour shrinking 96→64, which drops every third row and column and can break a 1-px contour; the clue's continuous dark outline and bold inscription strokes are part of the asset, not optional decoration.
 
 ## One cell per sprite
 
