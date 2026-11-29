@@ -20,11 +20,11 @@ Make a clue immediately recognizable as a readable ancient inscription, not a co
 
 The current runtime images were inspected from the baseline:
 
-| Asset | Appearance | Meaning |
-| --- | --- | --- |
-| `clue-runes.png` | Low circular blue compass plate with luminous cyan radial marks | Read a clue |
-| `recovery-waystone.png` | Tall faceted cyan crystal on a circular stone base | One-time HP gain |
-| `sluice-pad.png` | Circular stone ring with a bright cyan vortex | Step-on portal |
+| Asset                   | Appearance                                                      | Meaning          |
+| ----------------------- | --------------------------------------------------------------- | ---------------- |
+| `clue-runes.png`        | Low circular blue compass plate with luminous cyan radial marks | Read a clue      |
+| `recovery-waystone.png` | Tall faceted cyan crystal on a circular stone base              | One-time HP gain |
+| `sluice-pad.png`        | Circular stone ring with a bright cyan vortex                   | Step-on portal   |
 
 The shared blue emissive treatment is the main source of confusion, despite the different height of the crystal. The round clue also risks looking like the recently shipped sluice pad. Review of all 12 interactable PNGs revealed another important collision: stairs-sealed.png is already a flat, square engraved stone slab with chamfered corners and a compass sigil. Players encounter those sealed stair slabs in the village before reaching the clues, so a flat tablet risks teaching them to ignore clues.
 
