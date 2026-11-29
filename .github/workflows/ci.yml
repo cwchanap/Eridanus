@@ -30,6 +30,9 @@ jobs:
 
   unit-test:
     name: Unit test
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +41,19 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with: { bun-version: 1.4.2 }
       - run: bun install --frozen-lockfile
-      - run: bun run test:unit
+      - run: bun run test:unit:coverage
+      - name: Verify coverage report
+        run: grep -q '^SF:' coverage/lcov.info
+      - name: Upload unit coverage to Codecov
+        if: github.actor != 'dependabot[bot]' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: coverage/lcov.info
+          disable_search: true
+          flags: unit
+          # Coverage generation is required; uploader errors must not block Pages.
+          fail_ci_if_error: false
 
   playwright-test:
     name: Playwright test
