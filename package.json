@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun node_modules/@typescript/tsc7/bin/tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -21,7 +21,8 @@
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.63.0",
     "@types/node": "^26.6.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
+    "@typescript/old": "npm:typescript@~6.0.3",
+    "@typescript/tsc7": "npm:typescript@^7.0.2",
     "@vitest/coverage-v8": "5.0.1",
     "eslint": "^10.10.0",
     "globals": "^17.12.0",
