@@ -13,10 +13,12 @@ updates:
     commit-message:
       prefix: 'chore(deps)'
       include: 'scope'
-    # TypeScript 7 is installed as `@typescript/native` for `tsc`; the
-    # `typescript` package aliases `@typescript/typescript6` so typescript-eslint
-    # can keep using the classic compiler API. Review future compiler majors as
-    # one coordinated pair instead of hiding them behind a dependabot ignore.
+    # Dependabot's Bun parser skips npm: aliases, so it will not propose
+    # TypeScript compiler updates. `@typescript/tsc7` is the compiler used by
+    # `bun run typecheck`; `typescript` aliases `@typescript/typescript6` for
+    # typescript-eslint's classic API, with `@typescript/old` pinned to 6.0.x.
+    # Review those packages together manually when the next compiler major or
+    # API compatibility release lands.
     groups:
       js-minor-and-patch:
         patterns:
