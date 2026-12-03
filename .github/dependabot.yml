@@ -13,12 +13,14 @@ updates:
     commit-message:
       prefix: 'chore(deps)'
       include: 'scope'
-    # Dependabot's Bun parser skips npm: aliases, so it will not propose
-    # TypeScript compiler updates. `@typescript/tsc7` is the compiler used by
-    # `bun run typecheck`; `typescript` aliases `@typescript/typescript6` for
-    # typescript-eslint's classic API, with `@typescript/old` pinned to 6.0.x.
-    # Review those packages together manually when the next compiler major or
-    # API compatibility release lands.
+    # Dependabot's Bun parser skips npm: aliases, so TypeScript compiler
+    # updates are manual while this split exists. `@typescript/tsc7` is the
+    # compiler used by `bun run typecheck`; `typescript` aliases
+    # `@typescript/typescript6` so typescript-eslint can use the classic API.
+    # Exit gate: stable TypeScript 7.1+ plus typescript-eslint support for
+    # that same stable native compiler, letting both aliases collapse back to
+    # one plain typescript dependency and Dependabot tracking resume. Track:
+    # https://linear.app/cwchanap/issue/HPA-919/maintenance-revisit-the-typescript-major-hold-after-lint-support-lands
     groups:
       js-minor-and-patch:
         patterns:
