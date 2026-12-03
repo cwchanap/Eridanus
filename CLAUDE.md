@@ -15,7 +15,7 @@ Runtime is [Bun](https://bun.sh) (pinned to 1.4.2 via `packageManager` and CI).
 ```sh
 bun install
 bun run dev                 # vite dev server on 127.0.0.1
-bun run typecheck           # tsc --noEmit
+bun run typecheck           # TypeScript 7; `bunx tsc` can resolve to the TS 6 API package
 bun run lint                # eslint .
 bun run format:check        # prettier --check . (CI gate; `bun run format` to fix)
 bun run test:unit           # vitest run over src/**/*.test.ts
