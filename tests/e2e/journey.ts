@@ -425,15 +425,16 @@ export function journeyChapters(
       const journey = new Journey();
       for (const earlier of chapters.slice(0, index))
         await earlier.run(journey);
-      await page.goto('/');
-      await page.evaluate(
+      await page.addInitScript(
         (save) => {
+          if (sessionStorage.getItem('eridanus.test-save-seeded')) return;
+          sessionStorage.setItem('eridanus.test-save-seeded', 'true');
           localStorage.clear();
           if (save) localStorage.setItem('eridanus.save', JSON.stringify(save));
         },
         index === 0 ? null : journey.game,
       );
-      await page.reload();
+      await page.goto('/');
       await expect(page.getByTestId('map-name')).toHaveAttribute(
         'data-map-id',
         journey.game.mapId,
