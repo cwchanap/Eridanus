@@ -70,7 +70,9 @@ test('keeping on playing leaves the save untouched', async ({ page }) => {
     () => page.keyboard.press('Escape'),
   ]) {
     await askForNewGame(page);
-    await expect(prompt).toContainText(`${MESSAGES.en.maps.floor1}, HP 200`);
+    await expect(prompt).toContainText(
+      MESSAGES.en.ui.newGameBody(MESSAGES.en.maps.floor1, 200),
+    );
     await expect(keep).toBeFocused();
     await answer();
     await expect(menu).toBeHidden();
