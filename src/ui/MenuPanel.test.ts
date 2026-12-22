@@ -74,7 +74,7 @@ describe('renderMenu', () => {
       confirmingNewGame: true,
     });
     expect(html).toContain('data-testid="new-game-prompt"');
-    expect(html).toContain('(Tower Floor 3, HP 200)');
+    expect(html).toContain('(Tower Floor 3, HP\u00a0200)');
     expect(html).toContain('data-action="keep-playing"');
     expect(html).toContain('data-action="erase-run"');
     // Every tab stays in the page, merely hidden, and the tabs keep their

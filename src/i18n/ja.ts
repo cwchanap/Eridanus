@@ -54,7 +54,7 @@ export const ja: Messages = {
     newGame: 'ニューゲーム',
     newGameTitle: '新しいゲームを始めますか？',
     newGameBody: (map, hp) =>
-      `今の冒険（${map}、HP ${hp}）と、そこで見つけたものはすべて消去されます。元に戻すことはできません。`,
+      `今の冒険（${map}、HP ${hp}）と、これまでに見つけたものはすべて消去されます。元に戻すことはできません。`,
     keepPlaying: '続ける',
     eraseRun: '消去してやり直す',
   },

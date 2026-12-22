@@ -494,10 +494,6 @@ export class InteractionOverlay {
     this.menuOpen = false;
     this.confirmingNewGame = false;
     this.menuTab = 'hero';
-    // With the root emptied, the new run's first render finds no scroll
-    // positions of the old one to keep.
-    this.root.replaceChildren();
-    this.scrollTops.clear();
     this.onNewGame();
   }
 
@@ -618,18 +614,18 @@ export class InteractionOverlay {
 }
 
 // A battle redraws the HUD every blow, which can swap a button between a
-// press and its release and lose the click, so a pointer acts on press; a
-// keyboard click (detail 0) still counts.
+// press and its release and lose the click, so a mouse or pen acts on press.
+// A tap's click goes to whatever is under the finger when it lifts, so touch
+// waits for it: acting on press would send it to the menu's backdrop, which
+// closes the menu again. A keyboard click still counts.
 function onPress(button: HTMLElement | null, act: () => void): void {
   button?.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || event.pointerType === 'touch') return;
     // Else the press goes on to take focus from whatever act() gave it.
     event.preventDefault();
     act();
   });
-  button?.addEventListener('click', (event) => {
-    if (event.detail === 0) act();
-  });
+  button?.addEventListener('click', act);
 }
 
 // The control inside the menu that has focus, as a selector its

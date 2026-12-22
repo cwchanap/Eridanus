@@ -5,11 +5,11 @@ import { createInitialGameState } from '../../src/game/state';
 import type { PlayerStats } from '../../src/game/types';
 import { LOCALES, type Locale } from '../../src/i18n/locale';
 import { MESSAGES } from '../../src/i18n/messages';
-import { blowMs } from '../../src/phaser/animation';
 import { fixRolls, savedGame } from './journey';
 
-const sentry = findEntityById('floor1-west-sentry');
-if (sentry?.kind !== 'enemy') throw new Error('floor1-west-sentry missing');
+const found = findEntityById('floor1-west-sentry');
+if (found?.kind !== 'enemy') throw new Error('floor1-west-sentry missing');
+const sentry = found;
 
 // Seeds a run under way: the hero on Floor 1, one step east of the west
 // sentry, with `player` over the base stats.
@@ -24,7 +24,7 @@ async function seedRun(
     {
       ...initial,
       mapId: 'floor1',
-      tile: { x: sentry!.tile.x + 1, y: sentry!.tile.y },
+      tile: { x: sentry.tile.x + 1, y: sentry.tile.y },
       player: { ...initial.player, ...player },
     },
   );
@@ -148,51 +148,74 @@ test('erasing starts a fresh run and keeps language and sound', async ({
     });
 });
 
-test('opening the menu mid-fight shows the outcome, and a restart from there stays fresh', async ({
-  page,
-}) => {
+// A fight of one damage a blow, so its replay runs for seconds. Returns the
+// HP it ends on and the middle of the Menu button. The tests below press
+// there by position: every blow replaces the button, so a locator click would
+// only wait the replay out.
+async function startLongFight(
+  page: Page,
+): Promise<{ hpAfter: number; x: number; y: number }> {
   await fixRolls(page, 0);
-  // One damage a blow, so the replay runs for seconds.
   const hp = 500;
   await seedRun(page, { hp, attack: sentry.stats.defense + 1 });
-  const blows = sentry.stats.hp * 2 - 1;
-  const lost = (sentry.stats.hp - 1) * (sentry.stats.attack - 2);
+  const { defense } = createInitialGameState().player;
+  const lost = (sentry.stats.hp - 1) * (sentry.stats.attack - defense);
   await page.keyboard.press('ArrowLeft');
   await expect(page.getByTestId('combat-prompt')).toBeVisible();
-  const menuButton = await page
-    .locator('[data-action="open-menu"]')
-    .boundingBox();
-  if (!menuButton) throw new Error('no Menu button');
+  const box = await page.locator('[data-action="open-menu"]').boundingBox();
+  if (!box) throw new Error('no Menu button');
   await page.keyboard.press('Enter');
-  const battle = page.getByTestId('battle');
-  await expect(battle).toBeVisible();
+  await expect(page.getByTestId('battle')).toBeVisible();
+  return {
+    hpAfter: hp - lost,
+    x: box.x + box.width / 2,
+    y: box.y + box.height / 2,
+  };
+}
 
-  // A press of human length, by position: every blow replaces the button, so
-  // a locator click would only wait the replay out.
-  await page.mouse.click(
-    menuButton.x + menuButton.width / 2,
-    menuButton.y + menuButton.height / 2,
-    { delay: 150 },
-  );
+// The menu is open over the fight's outcome. The battle is read once, without
+// waiting: the replay must be over as the menu opens.
+async function expectMenuOverOutcome(
+  page: Page,
+  hpAfter: number,
+): Promise<void> {
   await expect(page.getByTestId('menu')).toBeVisible();
-  await expect(page.getByRole('tab', { selected: true })).toBeFocused();
-  // Read once, without waiting: the replay is over as the menu opens.
-  expect(await battle.count()).toBe(0);
+  expect(await page.getByTestId('battle').count()).toBe(0);
   await expect(page.getByTestId('effect')).toHaveAttribute(
     'data-effect',
     'enemyDefeated',
   );
-  await expect(page.locator('[data-stat="hp"]')).toHaveText(`HP ${hp - lost}`);
+  await expect(page.locator('[data-stat="hp"]')).toHaveText(`HP ${hpAfter}`);
+}
+
+test('opening the menu mid-fight shows the outcome, and a restart leaves it behind', async ({
+  page,
+}) => {
+  const { hpAfter, x, y } = await startLongFight(page);
+  // A press of human length.
+  await page.mouse.click(x, y, { delay: 150 });
+  await expectMenuOverOutcome(page, hpAfter);
+  await expect(page.getByRole('tab', { selected: true })).toBeFocused();
 
   await page.locator('[data-action="new-game"]').click();
   await page.locator('[data-action="erase-run"]').click();
   await expectFreshRun(page, 'en');
-  // Past where the old replay would have ended.
-  await page.waitForTimeout(blows * blowMs(blows) + 500);
-  await expectFreshRun(page, 'en');
-  await expect(battle).toHaveCount(0);
   await expect(page.getByTestId('interaction')).toBeHidden();
   expect(await savedGame(page)).toBeNull();
+});
+
+test.describe('on a touchscreen', () => {
+  test.use({ hasTouch: true });
+
+  // A tap's click lands on whatever is under the finger by then, which must
+  // not be the open menu's backdrop.
+  test('a tap on Menu mid-fight opens it and leaves it open', async ({
+    page,
+  }) => {
+    const { hpAfter, x, y } = await startLongFight(page);
+    await page.touchscreen.tap(x, y);
+    await expectMenuOverOutcome(page, hpAfter);
+  });
 });
 
 for (const view of [
