@@ -878,6 +878,12 @@ kbd {
   color: var(--text);
 }
 
+.chip-button:disabled {
+  color: var(--text-dim);
+  opacity: 0.5;
+  cursor: default;
+}
+
 .chip-button:focus-visible {
   outline: 2px solid var(--cyan);
   outline-offset: 2px;

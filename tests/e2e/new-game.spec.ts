@@ -10,6 +10,8 @@ import { fixRolls, savedGame } from './journey';
 const found = findEntityById('floor1-west-sentry');
 if (found?.kind !== 'enemy') throw new Error('floor1-west-sentry missing');
 const sentry = found;
+const lift = findEntityById('floor10-lift-to-village');
+if (!lift) throw new Error('floor10-lift-to-village missing');
 
 // Seeds a run under way: the hero on Floor 1, one step east of the west
 // sentry, with `player` over the base stats.
@@ -230,12 +232,29 @@ for (const view of [
     }) => {
       await page.setViewportSize(view);
       await page.goto('/');
+      // A deep floor and more HP than Floors 1-5 hand out, so the question
+      // is about as long as it gets.
+      const initial = createInitialGameState();
       await page.evaluate(
-        (code) => localStorage.setItem('eridanus.locale', code),
-        locale,
+        ([code, save]) => {
+          localStorage.setItem('eridanus.locale', code);
+          localStorage.setItem('eridanus.save', save);
+        },
+        [
+          locale,
+          JSON.stringify({
+            ...initial,
+            mapId: 'floor10',
+            tile: lift.tile,
+            player: { ...initial.player, hp: 1999 },
+          }),
+        ] as const,
       );
       await page.reload();
       await askForNewGame(page);
+      await expect(page.getByTestId('new-game-prompt')).toContainText(
+        MESSAGES[locale].ui.newGameBody(MESSAGES[locale].maps.floor10, 1999),
+      );
 
       const menu = await page.getByRole('dialog').boundingBox();
       if (!menu) throw new Error('menu is not on screen');

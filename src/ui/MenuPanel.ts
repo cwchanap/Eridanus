@@ -98,7 +98,7 @@ export function renderMenu(
       </div>
       <div class="menu-body">${panels}${confirmingNewGame ? renderNewGamePrompt(state, m) : ''}</div>
       <div class="menu-foot">
-        <button type="button" class="chip-button" data-action="new-game">${m.ui.newGame}</button>
+        <button type="button" class="chip-button" data-action="new-game"${confirmingNewGame ? ' disabled' : ''}>${m.ui.newGame}</button>
         ${renderLanguageButton(m, locale)}
         <button type="button" class="chip-button" data-action="toggle-sound" data-muted="${muted}" aria-label="${soundLabel}" title="${soundLabel}" aria-keyshortcuts="M">${muted ? ICONS.muted : ICONS.sound}<kbd aria-hidden="true">M</kbd></button>
       </div>
