@@ -51,6 +51,12 @@ export const ja: Messages = {
     mute: '音を消す',
     unmute: '音を出す',
     language: '言語',
+    newGame: 'ニューゲーム',
+    newGameTitle: '新しいゲームを始めますか？',
+    newGameBody: (map, hp) =>
+      `今の冒険（${map}、HP ${hp}）と、そこで見つけたものはすべて消去されます。元に戻すことはできません。`,
+    keepPlaying: '続ける',
+    eraseRun: '消去してやり直す',
   },
   howToPlay: {
     title: '遊び方',

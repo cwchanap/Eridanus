@@ -967,6 +967,43 @@ kbd {
   border-top: 1px solid rgba(230, 189, 106, 0.18);
 }
 
+/* Apart from the language and sound buttons, on the far side. */
+.menu-foot [data-action='new-game'] {
+  margin-right: auto;
+}
+
+/* The question that takes the tab's place before a run is erased. The
+   answers stack where they don't fit side by side. */
+.new-game {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 100%;
+  text-align: center;
+}
+
+.new-game h2 {
+  margin: 0;
+  font: 700 20px/1.3 var(--display);
+  color: var(--gold-bright);
+}
+
+.new-game p {
+  max-width: 380px;
+  margin: 0;
+  color: var(--text-dim);
+  text-wrap: balance;
+}
+
+.new-game-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
 /* The hero tab: the stats, larger than the HUD's, beside the bust. */
 .sheet-head {
   display: flex;

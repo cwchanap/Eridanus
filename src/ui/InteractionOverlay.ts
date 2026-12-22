@@ -401,11 +401,12 @@ const SCROLLING_PANELS = ['.menu-body', '.hud-left'] as const;
 export type SoundToggle = { readonly muted: boolean; toggleMuted(): void };
 
 export class InteractionOverlay {
-  // The menu (open, and on which tab) is a view preference, not game state,
-  // so it is never saved. The last view is kept so the menu's keys can
-  // re-render on their own.
+  // The menu (open, on which tab, asking to start over) is a view
+  // preference, not game state, so it is never saved. The last view is kept
+  // so the menu's keys can re-render on their own.
   private menuOpen = false;
   private menuTab: MenuTab = 'hero';
+  private confirmingNewGame = false;
   private view: OverlayView | null = null;
   // Scroll positions outlive the DOM: every render replaces the panels.
   private readonly scrollTops = new Map<string, number>();
@@ -417,6 +418,7 @@ export class InteractionOverlay {
     private readonly onChoose: (index: number) => void,
     private readonly sound: SoundToggle,
     private readonly onLocaleChange: (locale: Locale) => void,
+    private readonly onNewGame: () => void,
   ) {
     // Capture runs before the scene's own window listener, so an open menu
     // keeps every key from the map: no step, prompt or skip goes on under it.
@@ -454,6 +456,9 @@ export class InteractionOverlay {
   openMenu(): void {
     // No view means the invalid-save screen, which has no menu.
     if (!this.view || this.menuOpen) return;
+    // A playing fight skips to its outcome, so no replay runs on under the
+    // menu or into a new run. main re-renders at once, updating this.view.
+    if (this.view.battle) this.onCancel();
     this.menuOpen = true;
     this.render(this.view);
     this.focusTab();
@@ -462,17 +467,45 @@ export class InteractionOverlay {
   private closeMenu(): void {
     if (!this.view) return;
     this.menuOpen = false;
+    this.confirmingNewGame = false;
     this.render(this.view);
   }
 
   private showTab(tab: MenuTab): void {
     if (!this.view) return;
     this.menuTab = tab;
-    // A new tab reads from its top: the render keeps the scroll it finds.
-    const body = this.root.querySelector('.menu-body');
-    if (body) body.scrollTop = 0;
+    this.confirmingNewGame = false;
+    this.scrollMenuToTop();
     this.render(this.view);
     this.focusTab();
+  }
+
+  private askNewGame(): void {
+    if (!this.view) return;
+    this.confirmingNewGame = true;
+    this.scrollMenuToTop();
+    this.render(this.view);
+    this.root
+      .querySelector<HTMLElement>('[data-action="keep-playing"]')
+      ?.focus();
+  }
+
+  private startNewGame(): void {
+    this.menuOpen = false;
+    this.confirmingNewGame = false;
+    this.menuTab = 'hero';
+    // With the root emptied, the new run's first render finds no scroll
+    // positions of the old one to keep.
+    this.root.replaceChildren();
+    this.scrollTops.clear();
+    this.onNewGame();
+  }
+
+  // What the menu shows next reads from its top: the render keeps the scroll
+  // it finds.
+  private scrollMenuToTop(): void {
+    const body = this.root.querySelector('.menu-body');
+    if (body) body.scrollTop = 0;
   }
 
   private focusTab(): void {
@@ -513,7 +546,7 @@ export class InteractionOverlay {
         ${renderQuestTracker(journal, m)}
         <section class="panel log" data-testid="interaction" aria-label="${m.ui.messages}"${message ? '' : ' hidden'}><div class="log-body">${message}</div></section>
       </div>
-      ${renderMenu(state, journal, m, { open: this.menuOpen, tab: this.menuTab, muted: this.sound.muted, locale })}`;
+      ${renderMenu(state, journal, m, { open: this.menuOpen, tab: this.menuTab, confirmingNewGame: this.confirmingNewGame, muted: this.sound.muted, locale })}`;
     for (const selector of SCROLLING_PANELS) {
       const panel = this.root.querySelector(selector);
       if (panel) panel.scrollTop = this.scrollTops.get(selector) ?? 0;
@@ -533,19 +566,10 @@ export class InteractionOverlay {
       this.root
         .querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
         ?.addEventListener('click', () => this.onCancel());
-    // Skip is a cancel mid-battle. The battle redraws the card every blow,
-    // which can swap the button between a press and its release and lose
-    // the click, so a pointer skips on press; a keyboard click (detail 0)
-    // still counts.
-    const skip = this.root.querySelector<HTMLButtonElement>(
-      '[data-action="skip"]',
+    // Skip is a cancel mid-battle.
+    onPress(this.root.querySelector('[data-action="skip"]'), () =>
+      this.onCancel(),
     );
-    skip?.addEventListener('pointerdown', (event) => {
-      if (event.button === 0) this.onCancel();
-    });
-    skip?.addEventListener('click', (event) => {
-      if (event.detail === 0) this.onCancel();
-    });
     this.bindMenu();
   }
 
@@ -556,9 +580,17 @@ export class InteractionOverlay {
       ))
         button.addEventListener('click', () => handler(button));
     };
-    on('open-menu', () => this.openMenu());
+    // Mid-battle the Menu button is redrawn every blow, like Skip.
+    const menuButton = this.root.querySelector<HTMLElement>(
+      '[data-action="open-menu"]',
+    );
+    if (this.view?.battle) onPress(menuButton, () => this.openMenu());
+    else menuButton?.addEventListener('click', () => this.openMenu());
     on('close-menu', () => this.closeMenu());
     on('menu-tab', (button) => this.showTab(button.dataset.tab as MenuTab));
+    on('new-game', () => this.askNewGame());
+    on('keep-playing', () => this.closeMenu());
+    on('erase-run', () => this.startNewGame());
     on('toggle-sound', () => this.toggleSound());
     on('next-locale', () => {
       if (this.view) this.onLocaleChange(nextLocale(this.view.locale));
@@ -583,6 +615,21 @@ export class InteractionOverlay {
       .querySelector<HTMLButtonElement>('[data-action="reset"]')
       ?.addEventListener('click', () => onReset());
   }
+}
+
+// A battle redraws the HUD every blow, which can swap a button between a
+// press and its release and lose the click, so a pointer acts on press; a
+// keyboard click (detail 0) still counts.
+function onPress(button: HTMLElement | null, act: () => void): void {
+  button?.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    // Else the press goes on to take focus from whatever act() gave it.
+    event.preventDefault();
+    act();
+  });
+  button?.addEventListener('click', (event) => {
+    if (event.detail === 0) act();
+  });
 }
 
 // The control inside the menu that has focus, as a selector its
