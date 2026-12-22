@@ -79,7 +79,12 @@ describe('the menu', () => {
 
   beforeEach(() => {
     overlay.render(idle);
-    if (isOpen()) action('close-menu').click();
+    // Every test starts closed, on the hero tab.
+    if (!isOpen()) action('open-menu').click();
+    root
+      .querySelector<HTMLElement>('[data-action="menu-tab"][data-tab="hero"]')
+      ?.click();
+    action('close-menu').click();
     vi.clearAllMocks();
   });
 
@@ -103,20 +108,26 @@ describe('the menu', () => {
     action('open-menu').click();
     action('new-game').click();
     expect(shownTab()).toBeUndefined();
+    expect(action('new-game').hasAttribute('disabled')).toBe(true);
     key('ArrowRight');
     expect(isAsking()).toBe(false);
+    expect(action('new-game').hasAttribute('disabled')).toBe(false);
     expect(shownTab()).toBe('items');
   });
 
-  it('starts over once, closed and back on the hero tab', () => {
+  it('starts over once, closed, back on the hero tab and scrolled up', () => {
+    const left = () => root.querySelector('.hud-left')!;
+    left().scrollTop = 40;
     action('open-menu').click();
     key('ArrowRight');
     action('new-game').click();
+    expect(left().scrollTop).toBe(40);
     action('erase-run').click();
     expect(onNewGame).toHaveBeenCalledOnce();
     expect(isOpen()).toBe(false);
     expect(isAsking()).toBe(false);
     expect(shownTab()).toBe('hero');
+    expect(left().scrollTop).toBe(0);
   });
 
   it('skips a playing fight as it opens, on a mouse press', () => {

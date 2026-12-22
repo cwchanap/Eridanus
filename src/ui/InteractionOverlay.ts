@@ -475,7 +475,7 @@ export class InteractionOverlay {
     if (!this.view) return;
     this.menuTab = tab;
     this.confirmingNewGame = false;
-    this.scrollMenuToTop();
+    this.scrollToTop('.menu-body');
     this.render(this.view);
     this.focusTab();
   }
@@ -483,7 +483,7 @@ export class InteractionOverlay {
   private askNewGame(): void {
     if (!this.view) return;
     this.confirmingNewGame = true;
-    this.scrollMenuToTop();
+    this.scrollToTop('.menu-body');
     this.render(this.view);
     this.root
       .querySelector<HTMLElement>('[data-action="keep-playing"]')
@@ -494,14 +494,19 @@ export class InteractionOverlay {
     this.menuOpen = false;
     this.confirmingNewGame = false;
     this.menuTab = 'hero';
+    this.scrollToTop(...SCROLLING_PANELS);
     this.onNewGame();
   }
 
-  // What the menu shows next reads from its top: the render keeps the scroll
-  // it finds.
-  private scrollMenuToTop(): void {
-    const body = this.root.querySelector('.menu-body');
-    if (body) body.scrollTop = 0;
+  // What these panels show next reads from the top: the render keeps the
+  // scroll it finds.
+  private scrollToTop(
+    ...selectors: readonly (typeof SCROLLING_PANELS)[number][]
+  ): void {
+    for (const selector of selectors) {
+      const panel = this.root.querySelector(selector);
+      if (panel) panel.scrollTop = 0;
+    }
   }
 
   private focusTab(): void {
