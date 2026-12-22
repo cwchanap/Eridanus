@@ -81,7 +81,10 @@ test.describe('deep floors', () => {
       if (response.url().endsWith('.png') && response.status() >= 400)
         missing.push(response.url());
     });
+    // A reload cancels whatever is still loading (ERR_ABORTED), which says
+    // nothing about the file.
     page.on('requestfailed', (request) => {
+      if (request.failure()?.errorText === 'net::ERR_ABORTED') return;
       if (request.url().endsWith('.png')) missing.push(request.url());
     });
   });
