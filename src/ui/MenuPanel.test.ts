@@ -10,6 +10,7 @@ const journal = buildJournalView(state);
 const prefs: MenuPrefs = {
   open: true,
   tab: 'quests',
+  confirmingNewGame: false,
   muted: false,
   locale: 'en',
 };
@@ -54,5 +55,32 @@ describe('renderMenu', () => {
     });
     expect(html).toContain('data-action="next-locale" data-locale="ja"');
     expect(html).toContain(`aria-label="${MESSAGES.ja.ui.language}: 日本語"`);
+  });
+
+  it('offers a new game without asking until told to', () => {
+    const html = renderMenu(state, journal, m, prefs);
+    expect(html).toContain('data-action="new-game"');
+    expect(html).not.toContain('data-testid="new-game-prompt"');
+  });
+
+  it('asks in place of the tab on show, naming what would be lost', () => {
+    const run = {
+      ...state,
+      mapId: 'floor3',
+      player: { ...state.player, hp: 200 },
+    } as const;
+    const html = renderMenu(run, journal, m, {
+      ...prefs,
+      confirmingNewGame: true,
+    });
+    expect(html).toContain('data-testid="new-game-prompt"');
+    expect(html).toContain('(Tower Floor 3, HP 200)');
+    expect(html).toContain('data-action="keep-playing"');
+    expect(html).toContain('data-action="erase-run"');
+    // Every tab stays in the page, merely hidden, and the tabs keep their
+    // selection.
+    expect(html.match(/role="tabpanel"[^>]* hidden>/g)).toHaveLength(4);
+    expect(html).toContain('data-tab="quests" aria-selected="true"');
+    expect(html).toContain('data-lead="seek-warden"');
   });
 });

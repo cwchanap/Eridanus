@@ -50,6 +50,12 @@ export const zhHant: Messages = {
     mute: '靜音',
     unmute: '取消靜音',
     language: '語言',
+    newGame: '新遊戲',
+    newGameTitle: '要開始新遊戲嗎？',
+    newGameBody: (map, hp) =>
+      `這會清除目前的冒險（${map}、HP ${hp}），以及途中找到的一切。此操作無法復原。`,
+    keepPlaying: '繼續遊玩',
+    eraseRun: '清除並重新開始',
   },
   howToPlay: {
     title: '遊戲說明',

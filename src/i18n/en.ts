@@ -68,6 +68,13 @@ export const en = {
     mute: 'Mute sound',
     unmute: 'Unmute sound',
     language: 'Language',
+    // Starting over, from the menu's footer
+    newGame: 'New game',
+    newGameTitle: 'Start a new game?',
+    newGameBody: (map: string, hp: number) =>
+      `This erases your current run (${map}, HP ${hp}) and everything found in it. It can't be undone.`,
+    keepPlaying: 'Keep playing',
+    eraseRun: 'Erase and restart',
   },
   howToPlay: {
     title: 'How to play',

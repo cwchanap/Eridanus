@@ -60,6 +60,7 @@ const overlay = new InteractionOverlay(
   (index) => handleInput({ kind: 'choose', index }),
   sfx,
   changeLocale,
+  () => startRuntime(resetGame(window.localStorage)),
 );
 
 // Both sides' HP as the battle shows them: from the last blow to land.
