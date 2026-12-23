@@ -38,7 +38,7 @@ bunx playwright install --with-deps chromium   # first e2e run only
 
 CI (`.github/workflows/ci.yml`) runs typecheck + lint + format:check + build, unit tests, and Playwright as three separate jobs. A Husky `pre-commit` hook runs lint-staged (eslint --fix + prettier).
 
-`public/assets/` is one DVC-tracked directory (`public/assets.dvc`), ignored by Git. After changing anything in it, run `dvc add public/assets` and `dvc push`, then commit the pointer; a pointer whose files were not pushed breaks CI and the deploy.
+`public/assets/` is one DVC-tracked directory (`public/assets.dvc`), ignored by Git. Run `dvc pull` before editing it (a stale folder would roll other assets back). After changing anything in it, run `dvc add public/assets` and `dvc push`, then commit the pointer; a pointer whose files were not pushed breaks CI and the deploy.
 
 ## Architecture
 
