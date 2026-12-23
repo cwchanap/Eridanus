@@ -228,6 +228,14 @@ export class WorldScene extends Phaser.Scene {
     if (this.ready) this.pose(time);
   }
 
+  // A new run looks like a first load: the hero just stands there facing
+  // south, even if the old run ended one step away.
+  startOver(): void {
+    this.playerFacing = 'south';
+    this.shown = null;
+    this.refresh();
+  }
+
   refresh(): void {
     if (!this.ready) return;
     const { game: state, pending } = this.deps.getSession();
