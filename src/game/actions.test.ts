@@ -191,6 +191,7 @@ describe('actions', () => {
       hpLoss: 112,
       heroHit: 1,
       enemyHit: 0.85,
+      lossChance: 0,
     });
 
     expect(interactWithEntity(state, boss, state.tile)).toEqual({

@@ -215,14 +215,16 @@ export type GameState = Readonly<{
 }>;
 
 // What a fight is expected to cost. The fight itself is random, so hpLoss is
-// the average over many rolls, and the two hit chances (0 to 1) say how often
-// each side's blows land.
+// the average over many rolls, the two hit chances (0 to 1) say how often
+// each side's blows land, and lossChance is the share of fights that cost
+// the hero all their HP.
 export type WinnableCombatPreview = {
   winnable: true;
   hitsNeeded: number;
   hpLoss: number;
   heroHit: number;
   enemyHit: number;
+  lossChance: number;
 };
 
 // One strike of a fight: who struck, whether it landed, for how much (0 on a
