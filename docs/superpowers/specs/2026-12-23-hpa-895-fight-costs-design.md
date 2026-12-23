@@ -24,7 +24,9 @@ Both forecast numbers come from that spread:
 
 Both stop by the same rule. When the hero can miss, a fight has no fixed length, so the real one already gives up after `MAX_ROUNDS` (200) and counts as lost. The forecast follows the same number of rounds and counts whatever is still unfinished as lost. It may stop earlier, once the chance of still fighting is negligible (about one in a trillion).
 
-The refusal rule stays: a fight is refused when the hero can't hurt the enemy or when the expected loss is all their HP. `CombatPreview` gains the chance to lose, and nothing else about its shape changes.
+The refusal rule stays: a fight is refused when the hero can't hurt the enemy or when the expected loss is all their HP. `CombatPreview` gains the chance to lose, and nothing else about its shape changes. The number on show and the number the rule reads are the same one.
+
+There is one narrow exception. The cost is rounded, and an exact half is meant to round up, as it does in 6,768 of the 7,193 hero and enemy pairings that average one. In the other 425, floating-point error in today's formula rounds it down. The new forecast rounds every half up, so those fights show 1 HP more, and are refused at exactly that HP. For example, `floor2-reading-wisp-1` averages 199.5 against ATK 35 and DEF 16: a hero on 200 HP can start that fight today, and will be refused. On 199 HP it is refused either way, and on 201 it opens either way. Keeping those cases exactly would mean keeping the old formula beside the new model.
 
 A chance to lose counts as real when it rounds to 5% or more, so what the prompt prints and what turns the label red always agree. A plain `>= 0.05` would miss an exact 5% that floating-point error leaves just below it. The game layer exports one check for this, and the map and the prompt both call it.
 
@@ -62,7 +64,7 @@ The text becomes shorter in all three languages ("Not enough gold."), because th
 A throwaway build of this design, run against today's code:
 
 - The guardian example gives an expected loss of 122 and a 37.7% chance to lose. 40,000 played fights gave 37.6%.
-- Refusals match today's over 332,000 hero and enemy pairings across all ten floors, except where the average is an exact half, such as 199.5. Today's formula sometimes rounds those down by floating-point error. The new one always rounds up, so in those cases the number can be 1 HP higher.
+- Refusals match today's over 332,000 hero and enemy pairings across all ten floors, except in the exact-half cases described above.
 - A whole floor's forecast took 2 ms or less in 95% of cases and 18 ms at worst.
 - The game, UI and audio unit tests passed, apart from five that list the forecast's fields and need the new one.
 - The prompts fit at 1440×900, 683×325 and 400×844 in all three languages.
@@ -76,7 +78,7 @@ A throwaway build of this design, run against today's code:
 ## Out of scope
 
 - A monster book, or a setting to turn the labels off.
-- Any change to enemy stats, to how fights resolve, or to which fights are refused.
+- Any change to enemy stats, to how fights resolve, or to which fights are refused, apart from the exact halves above.
 - Windows narrower than 400 px, where the prompts already overflow today.
 - Security hardening and save changes: nothing here is saved.
 
