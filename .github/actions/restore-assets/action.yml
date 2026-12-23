@@ -1,0 +1,26 @@
+name: Restore game assets
+description: >-
+  Restores public/assets from the Actions cache, or pulls it from the DVC
+  remote on a miss. Pull requests without secrets (forks, Dependabot) rely on
+  the cache main leaves behind, so they fail only if they change the assets.
+
+inputs:
+  gdrive-credentials-data:
+    description: Service-account JSON, needed only on a cache miss.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache@v6
+      with:
+        path: public/assets
+        key: assets-${{ hashFiles('public/assets.dvc') }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: sh
+      env:
+        GDRIVE_CREDENTIALS_DATA: ${{ inputs.gdrive-credentials-data }}
+      run: scripts/restore-assets.sh

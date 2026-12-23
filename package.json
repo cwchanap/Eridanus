@@ -5,7 +5,8 @@
   "packageManager": "bun@1.4.2",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "vite build",
+    "prebuild": "scripts/restore-assets.sh",
+    "build": "vite build && rm -f dist/assets.dvc dist/.gitignore",
     "typecheck": "bun node_modules/@typescript/tsc7/bin/tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",

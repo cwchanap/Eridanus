@@ -14,6 +14,7 @@ Runtime is [Bun](https://bun.sh) (pinned to 1.4.2 via `packageManager` and CI).
 
 ```sh
 bun install
+dvc pull                    # public/assets, from Google Drive (README, "Game assets")
 bun run dev                 # vite dev server on 127.0.0.1
 bun run typecheck           # TypeScript 7; `bunx tsc` can resolve to the TS 6 API package
 bun run lint                # eslint .
@@ -36,6 +37,8 @@ bunx playwright install --with-deps chromium   # first e2e run only
 ```
 
 CI (`.github/workflows/ci.yml`) runs typecheck + lint + format:check + build, unit tests, and Playwright as three separate jobs. A Husky `pre-commit` hook runs lint-staged (eslint --fix + prettier).
+
+`public/assets/` is one DVC-tracked directory (`public/assets.dvc`), ignored by Git. After changing anything in it, run `dvc add public/assets` and `dvc push`, then commit the pointer; a pointer whose files were not pushed breaks CI and the deploy.
 
 ## Architecture
 
