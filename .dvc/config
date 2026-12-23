@@ -5,3 +5,8 @@
     url = gdrive://1vlpQZSQYFqXqE7DulZs3dQ0m9OhljNgv
     gdrive_acknowledge_abuse = true
     jobs = 4
+['remote "gdrive_ci"']
+    url = gdrive://1vlpQZSQYFqXqE7DulZs3dQ0m9OhljNgv
+    gdrive_use_service_account = true
+    gdrive_acknowledge_abuse = true
+    jobs = 4

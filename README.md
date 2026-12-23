@@ -14,7 +14,9 @@ bun run dev
 
 ## Game assets
 
-`public/assets/` (sprites, portraits, sound effects) is tracked with [DVC](https://dvc.org), not Git: Git holds the pointer `public/assets.dvc`, and the files live in the Google Drive folder named in `.dvc/config`. Install DVC once with `uv tool install dvc==3.67.1 --with dvc-gdrive==3.0.1 --with pyOpenSSL==24.2.1`; the first `dvc pull` or `dvc push` opens a Google sign-in for an account that can open the folder. To sign in through your own OAuth client instead of DVC's, set `gdrive_client_id` and `gdrive_client_secret` in `.dvc/config.local`, which Git ignores.
+`public/assets/` (sprites, portraits, sound effects) is tracked with [DVC](https://dvc.org), not Git: Git holds the pointer `public/assets.dvc`, and the files live in the Google Drive folder named in `.dvc/config`. Install DVC once with [uv](https://docs.astral.sh/uv/): `uv tool install dvc==3.67.1 --with dvc-gdrive==3.0.1 --with pyOpenSSL==24.2.1`; the first `dvc pull` or `dvc push` opens a Google sign-in for an account that can open the folder. To sign in through your own OAuth client instead of DVC's, set `gdrive_client_id` and `gdrive_client_secret` in `.dvc/config.local`, which Git ignores.
+
+After pulling or switching branches, run `dvc pull` before you touch an asset: Git updates the pointer, not the files, and `dvc add` on a stale folder would roll other assets back.
 
 After adding or changing an asset:
 
@@ -24,7 +26,9 @@ dvc push                # before pushing the commit, or CI cannot find the files
 git commit              # includes public/assets.dvc
 ```
 
-CI and the Cloudflare build have no Google sign-in. They read the folder as a service account that has Viewer access to it, whose JSON key is the `GDRIVE_CREDENTIALS_DATA` secret in both places: the GitHub repository's Actions secrets, and the Cloudflare Worker's build variables and secrets. `scripts/restore-assets.sh` does the pull and runs before every `bun run build`, so a build without the assets fails instead of deploying a game with no art.
+CI and the Cloudflare build have no Google sign-in. They read the folder as a service account that has Viewer access to it, whose JSON key is the `GDRIVE_CREDENTIALS_DATA` secret in both places: the GitHub repository's Actions secrets, and the Cloudflare Worker's build variables and secrets. `scripts/restore-assets.sh` does the pull and runs before every `bun run build`, so a build without the assets, or with files that no longer match the pointer, fails instead of deploying the wrong art.
+
+Pull requests from forks and Dependabot get no secret and use the asset cache that CI on `main` saves. GitHub drops a cache that goes unused for seven days; if such a pull request then fails on missing assets, run the CI workflow on `main` (Actions → CI → Run workflow) and rerun its checks.
 
 ## Quality gates
 

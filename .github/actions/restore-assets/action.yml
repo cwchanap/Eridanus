@@ -2,7 +2,8 @@ name: Restore game assets
 description: >-
   Restores public/assets from the Actions cache, or pulls it from the DVC
   remote on a miss. Pull requests without secrets (forks, Dependabot) rely on
-  the cache main leaves behind, so they fail only if they change the assets.
+  the cache main leaves behind, so they fail if they change the assets, or if
+  GitHub evicted that cache (README, "Game assets").
 
 inputs:
   gdrive-credentials-data:
@@ -23,4 +24,4 @@ runs:
       shell: sh
       env:
         GDRIVE_CREDENTIALS_DATA: ${{ inputs.gdrive-credentials-data }}
-      run: scripts/restore-assets.sh
+      run: sh scripts/restore-assets.sh
