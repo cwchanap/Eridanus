@@ -140,16 +140,30 @@ describe('the menu', () => {
     expect(isOpen()).toBe(true);
   });
 
-  it('waits for the click of a tap, and ignores other mouse buttons', () => {
+  it('acts as a finger lands, and cancels the click that would follow', () => {
+    for (const name of ['open-menu', 'skip']) {
+      overlay.render(fighting);
+      onCancel.mockClear();
+      // The touch's own pointerdown comes first and must not act as well.
+      action(name).dispatchEvent(
+        pointerDown({ button: 0, pointerType: 'touch' }),
+      );
+      expect(onCancel).not.toHaveBeenCalled();
+      const touch = new Event('touchstart', { cancelable: true });
+      action(name).dispatchEvent(touch);
+      expect(touch.defaultPrevented).toBe(true);
+      expect(onCancel).toHaveBeenCalledOnce();
+      expect(isOpen()).toBe(name === 'open-menu');
+      if (isOpen()) action('close-menu').click();
+    }
+  });
+
+  it('ignores other mouse buttons', () => {
     overlay.render(fighting);
-    for (const init of [
-      { button: 0, pointerType: 'touch' },
-      { button: 2, pointerType: 'mouse' },
-    ])
-      action('open-menu').dispatchEvent(pointerDown(init));
+    action('open-menu').dispatchEvent(
+      pointerDown({ button: 2, pointerType: 'mouse' }),
+    );
     expect(isOpen()).toBe(false);
-    action('open-menu').click();
-    expect(isOpen()).toBe(true);
   });
 
   it('skips a fight from its own button too', () => {
