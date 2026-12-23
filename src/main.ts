@@ -246,7 +246,7 @@ function startRuntime(
       getStrike: currentStrike,
     });
   } else {
-    created.scene.refresh();
+    created.scene.startOver();
   }
   renderOverlay();
 }
