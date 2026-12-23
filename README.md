@@ -14,7 +14,7 @@ bun run dev
 
 ## Game assets
 
-`public/assets/` (sprites, portraits, sound effects) is tracked with [DVC](https://dvc.org), not Git: Git holds the pointer `public/assets.dvc`, and the files live in the Google Drive folder named in `.dvc/config`. Install DVC once with `uv tool install dvc==3.67.1 --with dvc-gdrive==3.0.1 --with pyOpenSSL==24.2.1`; the first `dvc pull` or `dvc push` opens a Google sign-in for an account that can open the folder.
+`public/assets/` (sprites, portraits, sound effects) is tracked with [DVC](https://dvc.org), not Git: Git holds the pointer `public/assets.dvc`, and the files live in the Google Drive folder named in `.dvc/config`. Install DVC once with `uv tool install dvc==3.67.1 --with dvc-gdrive==3.0.1 --with pyOpenSSL==24.2.1`; the first `dvc pull` or `dvc push` opens a Google sign-in for an account that can open the folder. To sign in through your own OAuth client instead of DVC's, set `gdrive_client_id` and `gdrive_client_secret` in `.dvc/config.local`, which Git ignores.
 
 After adding or changing an asset:
 
@@ -51,7 +51,7 @@ One-time setup in the Cloudflare dashboard:
 1. Workers & Pages → Create application → GitHub, and pick this repository. Name the Worker `eridanus`; it must match `name` in `wrangler.jsonc` or the build fails.
 2. Git branch `main`, build command `bun run build`, deploy command `npx wrangler deploy` (the default).
 3. Under the Worker's Settings → Build → Build variables, set `BUN_VERSION` to `1.4.2` to match the version pinned in `package.json`; Cloudflare's default is older.
-4. In the same place, add the secret `GDRIVE_CREDENTIALS_DATA` (see "Game assets"), for production and for Preview builds.
+4. In the same place, add the secret `GDRIVE_CREDENTIALS_DATA` (see "Game assets"), for production and again for Preview builds, which keep their own list.
 
 Cloudflare builds and deploys on every push to `main` and only runs the build command, so typecheck, lint, and tests stay GitHub CI gates that do not block the Cloudflare deploy. Saves live in each host's own `localStorage`, so progress does not carry between the Pages and Worker URLs.
 
