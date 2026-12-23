@@ -619,11 +619,19 @@ export class InteractionOverlay {
 }
 
 // A battle redraws the HUD every blow, which can swap a button between a
-// press and its release and lose the click, so a mouse or pen acts on press.
-// A tap's click goes to whatever is under the finger when it lifts, so touch
-// waits for it: acting on press would send it to the menu's backdrop, which
-// closes the menu again. A keyboard click still counts.
+// press and its release. Browsers differ on whether that loses the click, so
+// the button acts on press. A touch must also cancel the click that would
+// follow, or it lands on whatever is under the finger by then: the open
+// menu's backdrop would close the menu again. A keyboard click still counts.
 function onPress(button: HTMLElement | null, act: () => void): void {
+  button?.addEventListener(
+    'touchstart',
+    (event) => {
+      event.preventDefault();
+      act();
+    },
+    { passive: false },
+  );
   button?.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || event.pointerType === 'touch') return;
     // Else the press goes on to take focus from whatever act() gave it.
