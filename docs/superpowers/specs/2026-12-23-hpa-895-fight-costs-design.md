@@ -22,9 +22,11 @@ Both forecast numbers come from that spread:
 - **Expected loss** is its average, taken as if the hero could not fall. This is the average that today's formula gives.
 - **Chance to lose** is the share of it that reaches the hero's HP.
 
+Both stop by the same rule. When the hero can miss, a fight has no fixed length, so the real one already gives up after `MAX_ROUNDS` (200) and counts as lost. The forecast follows the same number of rounds and counts whatever is still unfinished as lost. It may stop earlier, once the chance of still fighting is negligible (about one in a trillion).
+
 The refusal rule stays: a fight is refused when the hero can't hurt the enemy or when the expected loss is all their HP. `CombatPreview` gains the chance to lose, and nothing else about its shape changes.
 
-A chance to lose counts as real from 5%. That is one constant in the game layer, read by both the map and the prompt.
+A chance to lose counts as real when it rounds to 5% or more, so what the prompt prints and what turns the label red always agree. A plain `>= 0.05` would miss an exact 5% that floating-point error leaves just below it. The game layer exports one check for this, and the map and the prompt both call it.
 
 Relics (HPA-897) will add their effects to this one description, and the forecast will follow. This ticket adds no hook for them.
 
@@ -38,7 +40,7 @@ Relics (HPA-897) will add their effects to this one description, and the forecas
 | Real chance to lose | `!` and the expected loss, white on red |
 | Refused             | `✕`, red on dark                        |
 
-- A small pure function turns a forecast into the label's text and tone, so unit tests cover it without Phaser.
+- A small Phaser-free module, like `camera.ts`, holds everything that can go wrong: the label's text and tone from the forecast, and its size from the zoom and the device pixel ratio. `WorldScene` only draws the result.
 - The label never leaves its tile. It scales with the map, but its text stays at least 11 CSS px while the tile has room. At 683×325 a tile is only 16 px wide, so there it shrinks to fit.
 - Labels are not drawn while a fight plays.
 - `refresh()` already redraws the map after every input, so the numbers follow every fight, chest and purchase. Nothing is cached or saved.
@@ -46,14 +48,14 @@ Relics (HPA-897) will add their effects to this one description, and the forecas
 ### The fight prompt
 
 - With a real chance to lose, the prompt adds a red "38% chance to lose" beside the HP loss.
-- Below 1024 px there is no room for both, so the chance takes the place of "leaves you at ~17".
-- Below 640 px the cost line moves above the enemy's stats. Below them, the chance falls out of the box's visible part. An enemy's trait can still need a scroll there, as it can today.
+- Below 1024 px there is no room for both, so the chance takes the place of "leaves you at ~17". A fight with no real chance to lose keeps that text.
+- Below 640 px the cost line moves above the enemy's stats. Below them, the chance falls out of the box's visible part. An enemy's trait can still need a scroll there, as it can today. The shop and trader cards share these styles and keep their own order.
 
 ### Not enough gold
 
-In the shop and trader prompts the refusal takes the place of "you have 12" on the price line. The HUD still shows the gold. The box keeps its size and no button moves.
+In the shop and trader prompts the refusal takes the place of "you have 12" on the price line. The HUD still shows the gold. The box keeps its size and no button moves. It is not repeated below the card.
 
-The text becomes shorter in all three languages ("Not enough gold."), because the current sentence wraps on a phone and pushes the trader's Leave button out of view. Other refusals stay where they are.
+The text becomes shorter in all three languages ("Not enough gold."), because the current sentence wraps on a phone and pushes the trader's Leave button out of view. Other refusals, such as moving while the prompt is open, still show below the card.
 
 ## Checked before writing this
 
