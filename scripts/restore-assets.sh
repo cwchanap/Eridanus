@@ -8,8 +8,10 @@ set -eu
 if [ -n "$(ls -A public/assets 2>/dev/null)" ]; then
   # Git moves public/assets.dvc between commits but leaves the ignored files.
   if command -v dvc >/dev/null && ! dvc status -q public/assets.dvc; then
-    echo 'public/assets does not match public/assets.dvc.' >&2
-    echo 'Run `dvc pull` for the current files, or `dvc add public/assets` to keep your edits.' >&2
+    # An empty DVC cache fails this too, even with the right files, so show why.
+    echo 'DVC could not verify public/assets against public/assets.dvc:' >&2
+    dvc status public/assets.dvc >&2 || true
+    echo 'Run `dvc pull` to get the current files, or `dvc add public/assets` to keep your edits.' >&2
     exit 1
   fi
   exit 0
