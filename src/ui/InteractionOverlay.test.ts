@@ -272,3 +272,111 @@ describe('the fight prompt', () => {
     ).toBe('shop');
   });
 });
+
+describe('the gold refusal', () => {
+  // Gold 0 is short of every price, so a refusal is the starting state.
+  const state = createInitialGameState();
+  const root = document.body.appendChild(document.createElement('div'));
+  const overlay = new InteractionOverlay(
+    root,
+    vi.fn(),
+    vi.fn(),
+    vi.fn(),
+    { muted: false, toggleMuted: vi.fn() },
+    vi.fn(),
+    vi.fn(),
+  );
+  const purchase = {
+    kind: 'purchase',
+    shopId: 'village-weapon-shop',
+    ware: {
+      itemId: 'iron-sword',
+      price: 30,
+      slot: 'weapon',
+      stat: 'attack',
+      amount: 2,
+    },
+  } as const;
+  const render = (
+    pending: OverlayView['pending'],
+    blocked: OverlayView['blocked'],
+  ) => {
+    overlay.render({
+      state,
+      locale: 'en',
+      pending,
+      effect: null,
+      blocked,
+      journal: buildJournalView(state),
+      battle: null,
+    });
+  };
+
+  it('sits on the purchase price line once, not below the card', () => {
+    render(purchase, 'not-enough-gold');
+    const refused = root.querySelectorAll('[data-testid="blocked-reason"]');
+    expect(refused.length).toBe(1);
+    expect(refused[0].getAttribute('data-reason')).toBe('not-enough-gold');
+    expect(refused[0].textContent).toBe('Not enough gold.');
+    expect(refused[0].closest('.encounter-cost')).not.toBeNull();
+    expect(
+      refused[0].closest('[data-testid="purchase-prompt"]'),
+    ).not.toBeNull();
+    expect(root.querySelector('.message-blocked')).toBeNull();
+  });
+
+  it('sits on the trade price line once, not below the card', () => {
+    render(
+      { kind: 'trade', traderId: 'village-status-trader' },
+      'not-enough-gold',
+    );
+    const refused = root.querySelectorAll('[data-testid="blocked-reason"]');
+    expect(refused.length).toBe(1);
+    expect(refused[0].getAttribute('data-reason')).toBe('not-enough-gold');
+    expect(refused[0].textContent).toBe('Not enough gold.');
+    expect(refused[0].closest('.encounter-cost')).not.toBeNull();
+    expect(refused[0].closest('[data-testid="trade-prompt"]')).not.toBeNull();
+    expect(root.querySelector('.message-blocked')).toBeNull();
+  });
+
+  it('lets a move while the purchase prompt is open show below the card', () => {
+    render(purchase, 'interaction-pending');
+    const refused = root.querySelector('[data-testid="blocked-reason"]');
+    expect(refused?.getAttribute('data-reason')).toBe('interaction-pending');
+    expect(refused?.closest('.message-blocked')).not.toBeNull();
+    expect(refused?.closest('.encounter-cost')).toBeNull();
+    expect(
+      root.querySelector('[data-testid="purchase-prompt"]')?.textContent,
+    ).toContain('you have 0');
+  });
+
+  it('leaves the purchase price line plain while no refusal is set', () => {
+    render(purchase, null);
+    expect(root.querySelector('[data-testid="blocked-reason"]')).toBeNull();
+    expect(
+      root.querySelector('[data-testid="purchase-prompt"]')?.textContent,
+    ).toContain('you have 0');
+  });
+
+  it('keeps a move while the combat prompt is open below the card', () => {
+    render(
+      {
+        kind: 'combat',
+        enemyId: 'floor1-west-sentry',
+        preview: {
+          winnable: true,
+          hitsNeeded: 5,
+          hpLoss: 2,
+          heroHit: 1,
+          enemyHit: 1,
+          lossChance: 0,
+        },
+      },
+      'interaction-pending',
+    );
+    const refused = root.querySelector('[data-testid="blocked-reason"]');
+    expect(refused?.getAttribute('data-reason')).toBe('interaction-pending');
+    expect(refused?.closest('.message-blocked')).not.toBeNull();
+    expect(refused?.closest('.encounter-cost')).toBeNull();
+  });
+});

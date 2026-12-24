@@ -301,10 +301,19 @@ function renderPurchase(
   pending: PurchasePending,
   state: GameState,
   m: Messages,
+  blocked: BlockedReason | null,
 ): string {
   const shop = findEntityById(pending.shopId);
   const { ware } = pending;
   const short = state.player.gold < ware.price;
+  const after =
+    blocked === 'not-enough-gold'
+      ? `<span class="encounter-after encounter-refused" data-testid="blocked-reason" data-reason="not-enough-gold">${m.reasons['not-enough-gold']}</span>`
+      : `<span class="encounter-after">${
+          short
+            ? m.ui.youHave(state.player.gold)
+            : m.ui.leavesYou(state.player.gold - ware.price)
+        }</span>`;
   // A ware replaces the one worn in its slot, so show the step up.
   const worn = equippedWares(state.itemIds)[ware.slot];
   const before = worn?.stat === ware.stat ? worn.amount : undefined;
@@ -314,11 +323,7 @@ function renderPurchase(
     ${renderPortrait(entityAsset(shop, state), 'npc')}
     <div class="encounter-info">
       <div class="encounter-head"><span class="message-tag">${pick(m.shops, pending.shopId, m.ui.shop)}</span><p class="encounter-stats"><span>${pick(m.items, ware.itemId)}</span><span data-testid="purchase-bonus"${bonusAttrs}>${m.statLabels[ware.stat]} ${from}+${ware.amount}</span></p></div>
-      <p class="encounter-cost"><span data-testid="purchase-price">${m.ui.price(ware.price)}</span> <span class="encounter-after">${
-        short
-          ? m.ui.youHave(state.player.gold)
-          : m.ui.leavesYou(state.player.gold - ware.price)
-      }</span></p>
+      <p class="encounter-cost"><span data-testid="purchase-price">${m.ui.price(ware.price)}</span> ${after}</p>
     </div>
     <div class="encounter-actions">
       ${promptButtons(`${ICONS.coin}${m.ui.buy}`, m.ui.leave)}
@@ -334,6 +339,7 @@ function renderTrade(
   pending: TradePending,
   state: GameState,
   m: Messages,
+  blocked: BlockedReason | null,
 ): string {
   const trader = findEntityById(pending.traderId);
   if (trader?.kind !== 'trader') return '';
@@ -345,13 +351,17 @@ function renderTrade(
       return `<button type="button" class="button button-fight" data-action="choose" data-index="${index}" data-offer-stat="${offer.stat}" aria-keyshortcuts="${key}">${ICONS.coin}${m.statLabels[offer.stat]} +${offer.amount} <kbd aria-hidden="true">${key}</kbd></button>`;
     })
     .join('');
+  const after =
+    blocked === 'not-enough-gold'
+      ? `<span class="encounter-after encounter-refused" data-testid="blocked-reason" data-reason="not-enough-gold">${m.reasons['not-enough-gold']}</span>`
+      : `<span class="encounter-after">${
+          gold < price ? m.ui.youHave(gold) : m.ui.leavesYou(gold - price)
+        }</span>`;
   return `<section class="encounter" data-kind="shop" data-testid="trade-prompt" aria-label="${m.ui.trade}">
     ${renderPortrait(entityAsset(trader, state), 'npc')}
     <div class="encounter-info">
       <div class="encounter-head"><span class="message-tag">${pick(m.shops, pending.traderId, m.ui.shop)}</span></div>
-      <p class="encounter-cost"><span data-testid="trade-price" data-price="${price}">${m.ui.price(price)}</span> <span class="encounter-after">${
-        gold < price ? m.ui.youHave(gold) : m.ui.leavesYou(gold - price)
-      }</span></p>
+      <p class="encounter-cost"><span data-testid="trade-price" data-price="${price}">${m.ui.price(price)}</span> ${after}</p>
       <div class="encounter-choices">${choices}${cancelButton(m.ui.leave)}</div>
     </div>
   </section>`;
@@ -361,14 +371,15 @@ function renderPrompt(
   pending: PendingInteraction,
   state: GameState,
   m: Messages,
+  blocked: BlockedReason | null,
 ): string {
   switch (pending.kind) {
     case 'combat':
       return renderEncounter(pending, state, m);
     case 'purchase':
-      return renderPurchase(pending, state, m);
+      return renderPurchase(pending, state, m, blocked);
     case 'trade':
-      return renderTrade(pending, state, m);
+      return renderTrade(pending, state, m, blocked);
   }
 }
 
@@ -378,9 +389,18 @@ function renderMessage(view: OverlayView, m: Messages): string {
   const blockedHtml = blocked
     ? `<div class="message message-blocked" data-testid="blocked-reason" data-reason="${blocked}"><p class="message-text">${m.reasons[blocked]}</p></div>`
     : '';
+  // A gold refusal in the shop or trader prompt takes the place of "you
+  // have n" on the price line, so it is not repeated below the card.
+  const onPriceLine =
+    blocked === 'not-enough-gold' &&
+    (pending?.kind === 'purchase' || pending?.kind === 'trade');
   // prompt must stay reachable (Fight/Cancel clickable) even while blocked,
   // or a failed input while pending soft-locks the interaction
-  if (pending) return renderPrompt(pending, state, m) + blockedHtml;
+  if (pending)
+    return (
+      renderPrompt(pending, state, m, blocked) +
+      (onPriceLine ? '' : blockedHtml)
+    );
   if (blocked) return blockedHtml + closeButton(m);
   const message = effect && effectMessage(effect, m);
   if (effect && message) {
