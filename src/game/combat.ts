@@ -245,7 +245,8 @@ function negligible(positions: Map<string, LivePosition>): boolean {
 // hero is allowed to fall mid-fight and the fight goes on), plus whatever
 // is still fighting when the rounds run out or the rest goes negligible.
 // The still-fighting positions are kept apart: they count lost, and the
-// average reads the damage they have already dealt.
+// average reads the damage they have already dealt. `capped` says which
+// stop it was: the round cap, or a negligible tail.
 function forecastSpread(
   fight: Fight,
   heroHp: number,
@@ -257,6 +258,7 @@ function forecastSpread(
   snappedWeight: bigint; // still fighting at the stop, scaled to topRolls
   snappedDamageWeight: bigint; // of those, weighted by damage dealt so far
   topRolls: number;
+  capped: boolean; // the stop was the round cap, not a negligible tail
 } {
   const yesOf = (roll: FightRoll): bigint =>
     BigInt(
@@ -350,6 +352,7 @@ function forecastSpread(
     snappedWeight,
     snappedDamageWeight,
     topRolls,
+    capped: round >= MAX_ROUNDS,
   };
 }
 
@@ -401,12 +404,13 @@ export function hasRealLossChance(preview: WinnableCombatPreview): boolean {
 // average taken as if the hero could not fall, rounded with every exact
 // half up; the chance to lose is the share of it that reaches the hero's
 // HP, plus whatever never finished. The unfinished fights stand in the
-// average at the damage they have already dealt — dropping them would
-// drag a true half down — but their weight stays out of the denominator,
-// so a negligible tail can neither round a half off nor invent a cost.
-// When nothing finished within the rounds (the real fight would come
-// back unwon too), the average is the unfinished mass's damage so far.
-// The refusal reads the same numbers it shows.
+// average at the damage they have already dealt, and whether their weight
+// joins the denominator follows why the walk stopped: a negligible tail
+// keeps it out, so it can neither round a half off nor invent a cost,
+// while at the round cap it joins — there that damage so far is the
+// fight's final damage in the capped process, so the mean over all fights
+// is the true one (nothing finished under it reads the tail's weight
+// alone). The refusal reads the same numbers it shows.
 export function previewCombat(
   player: PlayerStats,
   enemy: EnemyEntity['stats'],
@@ -415,8 +419,9 @@ export function previewCombat(
   if (fight.heroDamage <= 0)
     return { winnable: false, reason: 'combat-unwinnable' };
   const spread = forecastSpread(fight, player.hp, enemy.hp);
-  const meanWeight =
-    spread.finishedWeight === 0n ? spread.snappedWeight : spread.finishedWeight;
+  const meanWeight = spread.capped
+    ? spread.finishedWeight + spread.snappedWeight
+    : spread.finishedWeight;
   const hpLoss = Number(
     (2n * (spread.damageWeight + spread.snappedDamageWeight) + meanWeight) /
       (2n * meanWeight),
