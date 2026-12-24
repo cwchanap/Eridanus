@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { previewCombat } from '../game/combat';
 import { MAPS, findEntityById, getActiveEntities } from '../game/content';
 import type {
   Blow,
@@ -41,6 +42,7 @@ import {
   logStrip,
   type Point,
 } from './camera';
+import { LABEL_STYLE, fightLabel, labelFontSize } from './labels';
 import { keyChoice, keyDirection } from './keys';
 
 export type WorldSceneDeps = {
@@ -367,6 +369,39 @@ export class WorldScene extends Phaser.Scene {
           .image(feet.x, feet.y, assetKey)
           .setOrigin(0.5, 1)
           .setScale(SPRITE_SCALE);
+      }
+    }
+
+    // Fight-cost labels at each enemy's foot, over its sprite. A playing
+    // battle redraws on every blow with the pre-fight map (the enemy still
+    // standing), so the labels wait until it ends.
+    if (!strike) {
+      for (const entity of getActiveEntities(state)) {
+        if (entity.kind !== 'enemy') continue;
+        const label = fightLabel(previewCombat(state.player, entity.stats));
+        const css = labelFontSize(label.text, zoom, ratio);
+        // Created at the camera's resolution and scaled back, so the text
+        // stays crisp at any zoom (as the damage number below).
+        const fontSize = Math.max(1, Math.round(css * ratio));
+        this.add
+          .text(
+            (entity.tile.x + 0.5) * TILE_SIZE,
+            (entity.tile.y + 1) * TILE_SIZE,
+            label.text,
+            {
+              fontFamily: 'Cinzel, serif',
+              fontSize: `${fontSize}px`,
+              fontStyle: 'bold',
+              color: LABEL_STYLE[label.tone].color,
+              backgroundColor: LABEL_STYLE[label.tone].backgroundColor,
+              padding: {
+                x: Math.round(fontSize * 0.25),
+                y: Math.round(fontSize * 0.08),
+              },
+            },
+          )
+          .setOrigin(0.5, 1)
+          .setScale((css * ratio) / zoom / fontSize);
       }
     }
 
