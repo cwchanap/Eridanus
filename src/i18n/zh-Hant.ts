@@ -21,6 +21,7 @@ export const zhHant: Messages = {
     hpLoss: (loss) => `HP 損失：約 ${loss}`,
     hitChances: (you, it) => `命中率：你 ${you}%・敵人 ${it}%`,
     leavesYouAt: (hp) => `戰後剩下約 ${hp}`,
+    chanceToLose: (percent) => `落敗機率 ${percent}%`,
     fight: '戰鬥',
     cancel: '取消',
     youStrike: (damage) => `你造成 ${damage} 點傷害。`,
@@ -126,7 +127,7 @@ export const zhHant: Messages = {
     'combat-unwinnable': '你的攻擊無法對這個敵人造成傷害。',
     'combat-lethal': '這場戰鬥多半會讓你倒下。',
     'reward-already-taken': '這份獎勵已經領取過了。',
-    'not-enough-gold': '你的金幣還不夠。',
+    'not-enough-gold': '金幣不足。',
   },
   enemies: {
     'enemy-ruin-guard': '遺跡守衛',

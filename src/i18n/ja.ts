@@ -21,6 +21,7 @@ export const ja: Messages = {
     hpLoss: (loss) => `失うHP：約${loss}`,
     hitChances: (you, it) => `命中率：自分 ${you}%・敵 ${it}%`,
     leavesYouAt: (hp) => `戦闘後 約${hp}`,
+    chanceToLose: (percent) => `敗北の確率 ${percent}%`,
     fight: '戦う',
     cancel: 'やめる',
     youStrike: (damage) => `${damage} のダメージを与えた。`,
@@ -130,7 +131,7 @@ export const ja: Messages = {
     'combat-unwinnable': '今の攻撃力では、この敵にダメージを与えられない。',
     'combat-lethal': 'この戦いでは倒されてしまいそうだ。',
     'reward-already-taken': 'この報酬はすでに受け取っている。',
-    'not-enough-gold': 'ゴールドがまだ足りない。',
+    'not-enough-gold': 'ゴールド不足。',
   },
   enemies: {
     'enemy-ruin-guard': '遺跡の衛兵',
