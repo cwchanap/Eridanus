@@ -1,0 +1,268 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+import { findEntityById } from '../../src/game/content';
+import { createInitialGameState } from '../../src/game/state';
+import type { GameState, MapId } from '../../src/game/types';
+import { LOCALES, type Locale } from '../../src/i18n/locale';
+import { MESSAGES } from '../../src/i18n/messages';
+
+const found = findEntityById('floor5-core-guardian');
+if (found?.kind !== 'enemy') throw new Error('floor5-core-guardian missing');
+const guardian = found;
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+const rectOf = (locator: Locator): Promise<Rect> =>
+  locator.evaluate((node): Rect => {
+    const box = node.getBoundingClientRect();
+    return { x: box.x, y: box.y, width: box.width, height: box.height };
+  });
+
+// The message box's visible area: .log-body's box clipped to the viewport.
+async function visibleBox(page: Page): Promise<Rect> {
+  return page.locator('.log-body').evaluate((el): Rect => {
+    const box = el.getBoundingClientRect();
+    const left = Math.max(box.x, 0);
+    const top = Math.max(box.y, 0);
+    const right = Math.min(box.x + box.width, window.innerWidth);
+    const bottom = Math.min(box.y + box.height, window.innerHeight);
+    return { x: left, y: top, width: right - left, height: bottom - top };
+  });
+}
+
+// The whole element must lie within the visible box (±0.5 px), so a card
+// scrolled out of .log-body or clipped by the viewport fails here.
+async function inside(page: Page, locator: Locator): Promise<void> {
+  const box = await visibleBox(page);
+  const rect = await rectOf(locator);
+  expect(rect.x, 'left edge').toBeGreaterThanOrEqual(box.x - 0.5);
+  expect(rect.y, 'top edge').toBeGreaterThanOrEqual(box.y - 0.5);
+  expect(rect.x + rect.width, 'right edge').toBeLessThanOrEqual(
+    box.x + box.width + 0.5,
+  );
+  expect(rect.y + rect.height, 'bottom edge').toBeLessThanOrEqual(
+    box.y + box.height + 0.5,
+  );
+}
+
+function expectUnchanged(actual: Rect, want: Rect, label: string): void {
+  expect(Math.abs(actual.x - want.x), `${label} x`).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(actual.y - want.y), `${label} y`).toBeLessThanOrEqual(0.5);
+  expect(
+    Math.abs(actual.width - want.width),
+    `${label} width`,
+  ).toBeLessThanOrEqual(0.5);
+  expect(
+    Math.abs(actual.height - want.height),
+    `${label} height`,
+  ).toBeLessThanOrEqual(0.5);
+}
+
+async function press(
+  page: Page,
+  key: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight',
+): Promise<void> {
+  await page.keyboard.press(key, { delay: 50 });
+}
+
+// Boot with a hand-written save and locale through the same localStorage
+// keys a real run uses.
+async function seed(
+  page: Page,
+  locale: Locale,
+  save: GameState,
+  mapId: MapId,
+): Promise<void> {
+  await page.goto('/');
+  await page.evaluate(
+    ([code, json]) => {
+      localStorage.setItem('eridanus.locale', code);
+      localStorage.setItem('eridanus.save', json);
+    },
+    [locale, JSON.stringify(save)] as const,
+  );
+  await page.reload();
+  await expect(page.getByTestId('map-name')).toHaveAttribute(
+    'data-map-id',
+    mapId,
+  );
+}
+
+const VIEWS = [
+  { width: 1440, height: 900 },
+  { width: 683, height: 325 },
+  { width: 400, height: 844 },
+];
+
+for (const view of VIEWS) {
+  test.describe(`at ${view.width}x${view.height}`, () => {
+    test.use({ viewport: view });
+
+    for (const locale of LOCALES) {
+      test(`fight prompt: the chance and the buttons fit in ${locale}`, async ({
+        page,
+      }) => {
+        const m = MESSAGES[locale];
+        const initial = createInitialGameState();
+        // (14,11) is one tile west of the Core Guardian (15,11), inside the
+        // sanctum; the stats are the plan's headline numbers.
+        await seed(
+          page,
+          locale,
+          {
+            ...initial,
+            mapId: 'floor5',
+            tile: { x: guardian.tile.x - 1, y: guardian.tile.y },
+            player: { ...initial.player, hp: 139, attack: 37, defense: 35 },
+          },
+          'floor5',
+        );
+
+        await press(page, 'ArrowRight');
+        const prompt = page.getByTestId('combat-prompt');
+        await expect(prompt).toBeVisible();
+
+        await expect(page.getByTestId('combat-hp-loss')).toHaveText(
+          m.ui.hpLoss(122),
+        );
+        const chance = page.getByTestId('combat-loss-chance');
+        await expect(chance).toHaveAttribute('data-loss-chance', '38');
+        await expect(chance).toHaveText(m.ui.chanceToLose(38));
+        // The chance follows the HP loss on the card's cost line.
+        await expect(
+          page.locator(
+            '.encounter-cost > [data-testid="combat-hp-loss"] + [data-testid="combat-loss-chance"]',
+          ),
+        ).toHaveCount(1);
+
+        await inside(page, chance);
+        await inside(page, prompt.locator('[data-action="confirm"]'));
+        await inside(page, prompt.locator('[data-action="cancel"]'));
+
+        // The chance and "leaves you at ~n" share the line only where both
+        // fit; below 1024 px the chance wins.
+        const after = prompt.locator('.encounter-after');
+        if (view.width >= 1024) await expect(after).toBeVisible();
+        else await expect(after).toBeHidden();
+
+        // On a phone the cost line moves above the enemy's stats (the head
+        // is display: contents there, so read the stats' own rect).
+        if (view.width <= 639) {
+          const cost = await rectOf(prompt.locator('.encounter-cost'));
+          const stats = await rectOf(
+            prompt.locator('.encounter-head .encounter-stats'),
+          );
+          expect(cost.y, 'cost line above the enemy stats').toBeLessThan(
+            stats.y,
+          );
+        }
+      });
+
+      test(`gold refusal: the smith's counter keeps its card in ${locale}`, async ({
+        page,
+      }) => {
+        const m = MESSAGES[locale];
+        const initial = createInitialGameState();
+        // (11,12) is Market Row in front of the smith (11,13); the purse
+        // cannot buy the first ware.
+        await seed(
+          page,
+          locale,
+          { ...initial, tile: { x: 11, y: 12 } },
+          'village',
+        );
+
+        await press(page, 'ArrowDown');
+        const prompt = page.getByTestId('purchase-prompt');
+        await expect(prompt).toBeVisible();
+        const buy = prompt.locator('[data-action="confirm"]');
+        const leave = prompt.locator('[data-action="cancel"]');
+        const buyBefore = await rectOf(buy);
+        const leaveBefore = await rectOf(leave);
+
+        await buy.click();
+        const refusal = page.getByTestId('blocked-reason');
+        await expect(refusal).toHaveCount(1);
+        await expect(refusal).toHaveAttribute('data-reason', 'not-enough-gold');
+        await expect(refusal).toHaveText(m.reasons['not-enough-gold']);
+        // The refusal takes the price line's own slot, not a repeat below.
+        await expect(
+          page.locator('.encounter-cost > [data-testid="blocked-reason"]'),
+        ).toHaveCount(1);
+        await inside(page, refusal);
+        // No button moves when the refusal appears.
+        expectUnchanged(await rectOf(buy), buyBefore, 'Buy');
+        expectUnchanged(await rectOf(leave), leaveBefore, 'Leave');
+
+        // A move while the prompt is open is refused below the card.
+        await press(page, 'ArrowLeft');
+        await expect(page.getByTestId('blocked-reason')).toHaveCount(1);
+        await expect(page.getByTestId('blocked-reason')).toHaveAttribute(
+          'data-reason',
+          'interaction-pending',
+        );
+        await expect(
+          page.locator('.encounter-cost [data-testid="blocked-reason"]'),
+        ).toHaveCount(0);
+
+        await leave.click();
+        await expect(prompt).toHaveCount(0);
+      });
+
+      test(`gold refusal: the trader's stall keeps its card in ${locale}`, async ({
+        page,
+      }) => {
+        const m = MESSAGES[locale];
+        const initial = createInitialGameState();
+        // (9,12) is Market Row beside the trader's stall (9,13); the purse
+        // cannot afford the first offer.
+        await seed(
+          page,
+          locale,
+          { ...initial, tile: { x: 9, y: 12 } },
+          'village',
+        );
+
+        await press(page, 'ArrowDown');
+        const prompt = page.getByTestId('trade-prompt');
+        await expect(prompt).toBeVisible();
+        const offers = prompt.locator('[data-action="choose"]');
+        await expect(offers).toHaveCount(3);
+        const leave = prompt.locator('[data-action="cancel"]');
+        const offerRects = [
+          await rectOf(offers.nth(0)),
+          await rectOf(offers.nth(1)),
+          await rectOf(offers.nth(2)),
+        ];
+        const leaveBefore = await rectOf(leave);
+
+        await page.keyboard.press('1');
+        const refusal = page.getByTestId('blocked-reason');
+        await expect(refusal).toHaveCount(1);
+        await expect(refusal).toHaveAttribute('data-reason', 'not-enough-gold');
+        await expect(refusal).toHaveText(m.reasons['not-enough-gold']);
+        await expect(
+          page.locator('.encounter-cost > [data-testid="blocked-reason"]'),
+        ).toHaveCount(1);
+        await inside(page, refusal);
+        for (const [i, offer] of offerRects.entries())
+          expectUnchanged(await rectOf(offers.nth(i)), offer, `offer ${i + 1}`);
+        expectUnchanged(await rectOf(leave), leaveBefore, 'Leave');
+
+        // A move while the prompt is open is refused below the card.
+        await press(page, 'ArrowLeft');
+        await expect(page.getByTestId('blocked-reason')).toHaveCount(1);
+        await expect(page.getByTestId('blocked-reason')).toHaveAttribute(
+          'data-reason',
+          'interaction-pending',
+        );
+        await expect(
+          page.locator('.encounter-cost [data-testid="blocked-reason"]'),
+        ).toHaveCount(0);
+
+        await leave.click();
+        await expect(prompt).toHaveCount(0);
+      });
+    }
+  });
+}
