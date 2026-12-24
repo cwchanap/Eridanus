@@ -729,7 +729,7 @@ kbd {
   color: var(--text-dim);
 }
 
-.encounter-chance {
+.encounter[data-kind='combat'] .encounter-chance {
   color: var(--danger);
   font-weight: 700;
 }
