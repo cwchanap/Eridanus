@@ -729,6 +729,11 @@ kbd {
   color: var(--text-dim);
 }
 
+.encounter[data-kind='shop'] .encounter-refused {
+  color: var(--danger);
+  font-weight: 700;
+}
+
 .encounter[data-kind='combat'] .encounter-chance {
   color: var(--danger);
   font-weight: 700;
