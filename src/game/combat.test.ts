@@ -956,6 +956,32 @@ describe('combat traits', () => {
       expect(simulateFight(hero, foe, () => 0).won).toBe(false);
     });
 
+    it('weighs a substantial cap tail into the average, not the sliver that finished', () => {
+      // 200 hits at half a chance a swing: within 200 rounds only 2^-200
+      // of the fights finish, and the enemy's single damage piles up in
+      // every round it is still standing. A tail this size is not
+      // negligible, so at the cap its weight joins the average — there
+      // its damage so far is its final damage in the capped process —
+      // reading 200 HP all lost; dividing the piled-up damage by the
+      // finished sliver alone instead refused a fight that costs 399.
+      const hero = { hp: 1000, attack: 1, defense: 9, agility: 5, gold: 0 };
+      const foe = { hp: 200, attack: 10, defense: 0, agility: 15 };
+      const preview = previewCombat(hero, foe);
+      if (!preview.winnable) throw new Error('expected a winnable forecast');
+      expect(preview).toMatchObject({
+        winnable: true,
+        hitsNeeded: 200,
+        hpLoss: 200,
+        heroHit: 0.5,
+        enemyHit: 1,
+      });
+      expect(preview.lossChance).toBe(1);
+      expect(hasRealLossChance(preview)).toBe(true);
+      // The real fight agrees it is lost at the rounds: a hero that never
+      // lands against an enemy that always does runs out the clock.
+      expect(simulateFight(hero, foe, () => 0.75).won).toBe(false);
+    });
+
     it('turns the label red from a rounded 5% chance', () => {
       // 19 guardian turns must all land to reach 456 HP: 0.85^19 = 4.56%,
       // which rounds to a full 5 percent and counts as real.
