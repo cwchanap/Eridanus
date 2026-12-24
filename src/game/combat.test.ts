@@ -903,6 +903,29 @@ describe('combat traits', () => {
       });
     });
 
+    it('carries the discarded tail into the average, so a true half still rounds up', () => {
+      // A one-hit enemy answering every missed swing with 2: the full
+      // average is Σ 0.8·0.2^m·2m = exactly 0.5 HP. Averaging only the
+      // fights the walk finished dropped the negligible tail and showed
+      // 0; carrying the tail's damage so far pins the half, so it reads
+      // 1 and refuses a 1-HP hero.
+      const hero = { hp: 10, attack: 10, defense: 0, agility: 1, gold: 0 };
+      const foe = { hp: 5, attack: 2, defense: 0, agility: 5 };
+      const preview = previewCombat(hero, foe);
+      if (!preview.winnable) throw new Error('expected a winnable forecast');
+      expect(preview).toMatchObject({
+        winnable: true,
+        hitsNeeded: 1,
+        hpLoss: 1,
+        heroHit: 0.8,
+        enemyHit: 1,
+      });
+      expect(previewCombat({ ...hero, hp: 1 }, foe)).toEqual({
+        winnable: false,
+        reason: 'combat-lethal',
+      });
+    });
+
     it('calls a fight that runs out of rounds lost, in the fight and the forecast', () => {
       // 130 hits at half a chance a swing: the enemy survives 200 rounds
       // all but always, and its single damage cannot even scratch the hero.
@@ -913,6 +936,24 @@ describe('combat traits', () => {
       expect(preview).toMatchObject({ winnable: true, hpLoss: 0 });
       expect(lossChanceOf(preview)).toBeGreaterThan(0.99);
       expect(lossChanceOf(preview)).toBeLessThan(1);
+    });
+
+    it('keeps a fight that outlasts the rounds winnable at no average cost', () => {
+      // 201 certain hits to fell it, and not a scratch in return: nothing
+      // finishes within 200 rounds, so the fight counts lost all the same
+      // — but it is not refused, its average cost is 0, and the real fight
+      // comes back unwon rather than never ending.
+      const hero = { hp: 100, attack: 1, defense: 9, agility: 5, gold: 0 };
+      const foe = { hp: 201, attack: 1, defense: 0, agility: 5 };
+      expect(previewCombat(hero, foe)).toEqual({
+        winnable: true,
+        hitsNeeded: 201,
+        hpLoss: 0,
+        heroHit: 1,
+        enemyHit: 1,
+        lossChance: 1,
+      });
+      expect(simulateFight(hero, foe, () => 0).won).toBe(false);
     });
 
     it('turns the label red from a rounded 5% chance', () => {
@@ -936,6 +977,23 @@ describe('combat traits', () => {
       expect(below).toMatchObject({ winnable: true, hpLoss: 408 });
       expect(Math.round(below.lossChance * 100)).toBe(4);
       expect(hasRealLossChance(below)).toBe(false);
+      // Just under the line from the missy side: HP 414, ATK 37, DEF 0,
+      // AGI 1. Six hits of 19 fell the guardian, the hero misses on 1 of
+      // 20 swings, and the slower hero eats all 8 turns of 59 it needs
+      // (7 of them reach 413 of 414): the chance is the chance those
+      // swings stretch to 8, P(< 6 hits in 7 swings at 95%) = 4.438% —
+      // the nearest the guardian gets to the line from below. It rounds
+      // to 4 and shows nothing.
+      const justBelow = previewCombat(
+        { hp: 414, attack: 37, defense: 0, agility: 1, gold: 0 },
+        boss.stats,
+      );
+      if (!justBelow.winnable) throw new Error('expected a winnable forecast');
+      expect(justBelow).toMatchObject({ winnable: true, hpLoss: 373 });
+      expect(justBelow.lossChance).toBeGreaterThan(0.0443);
+      expect(justBelow.lossChance).toBeLessThan(0.045);
+      expect(Math.round(justBelow.lossChance * 100)).toBe(4);
+      expect(hasRealLossChance(justBelow)).toBe(false);
     });
 
     it('agrees with played-out fights', () => {
@@ -949,40 +1007,10 @@ describe('combat traits', () => {
           return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
         };
       };
-      // Plays the fight the way the forecast's spread reads it: past the
-      // hero's fall, until the enemy dies or the rounds run out. A fight
-      // whose damage reached the hero's HP counts as lost.
-      const playOut = (
-        player: PlayerStats,
-        foe: EnemyEntity['stats'],
-        rng: Rng,
-      ) => {
-        const heroHit = hitChance(player.agility, foe.agility);
-        const enemyHit = hitChance(foe.agility, player.agility);
-        const heroDamage = Math.max(
-          0,
-          player.attack - Math.max(0, foe.defense),
-        );
-        const enemyDamage = Math.max(
-          0,
-          foe.attack - Math.max(0, player.defense - (foe.pierce ?? 0)),
-        );
-        let enemyHp = foe.hp;
-        let damage = 0;
-        const enemyTurn = () => {
-          if (rng() < enemyHit) damage += enemyDamage;
-          if (foe.doubleStrike && rng() < 0.4 && rng() < enemyHit)
-            damage += enemyDamage;
-        };
-        if (foe.firstStrike) enemyTurn();
-        for (let round = 0; round < 200; round++) {
-          if (rng() < heroHit) enemyHp -= heroDamage;
-          if (enemyHp <= 0)
-            return { finished: true, lost: damage >= player.hp, damage };
-          enemyTurn();
-        }
-        return { finished: false, lost: true, damage: 0 };
-      };
+      // Plays the fight through the same simulateFight the game runs, so
+      // the sample can only diverge from the forecast if the two really
+      // disagree. An unwon fight (fell, or out of rounds) matches the
+      // forecast's lost share; its damage is the hero's whole HP.
       const SAMPLES = 20000;
       const check = (
         player: PlayerStats,
@@ -993,22 +1021,30 @@ describe('combat traits', () => {
         if (!preview.winnable) throw new Error('expected a winnable forecast');
         const { hpLoss, lossChance: chance } = preview;
         const rng = seeded(seed);
-        let finished = 0;
         let lost = 0;
-        let damage = 0;
+        let wonFights = 0;
+        let wonDamage = 0;
         for (let i = 0; i < SAMPLES; i++) {
-          const played = playOut(player, foe, rng);
-          if (played.finished) {
-            finished++;
-            damage += played.damage;
+          const { blows, won } = simulateFight(player, foe, rng);
+          if (!won) {
+            lost++;
+            continue;
           }
-          if (played.lost) lost++;
+          wonFights++;
+          wonDamage += player.hp - blows[blows.length - 1]!.heroHp;
         }
         expect(lost / SAMPLES).toBeGreaterThanOrEqual(chance - 0.02);
         expect(lost / SAMPLES).toBeLessThanOrEqual(chance + 0.02);
-        const average = damage / finished;
-        expect(average).toBeGreaterThanOrEqual(hpLoss * 0.95 - 0.5);
-        expect(average).toBeLessThanOrEqual(hpLoss * 1.05 + 0.5);
+        const average = wonDamage / wonFights;
+        // A won fight never costs more than the average that also counts
+        // the lost ones.
+        expect(average).toBeLessThanOrEqual(hpLoss + 0.5);
+        // Where the fight cannot kill, every played fight is won, so the
+        // won fights' average is the forecast's average outright.
+        if (chance <= 0.005) {
+          expect(average).toBeGreaterThanOrEqual(hpLoss * 0.95 - 0.5);
+          expect(average).toBeLessThanOrEqual(hpLoss * 1.05 + 0.5);
+        }
       };
       check(exampleHero, boss.stats, 20260101);
       check(
@@ -1028,6 +1064,13 @@ describe('combat traits', () => {
           pierce: 2,
         },
         20260103,
+      );
+      // A fight that cannot kill: won fights are all of them, so the
+      // damage check applies outright.
+      check(
+        { hp: 24, attack: 12, defense: 4, agility: 5, gold: 0 },
+        { hp: 30, attack: 12, defense: 2, agility: 4 },
+        20260104,
       );
     });
 
