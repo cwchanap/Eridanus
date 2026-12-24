@@ -243,7 +243,9 @@ function negligible(positions: Map<string, LivePosition>): boolean {
 // round's rolls, merging equal positions by adding their chances. Ends
 // with the exact spread of damage the enemy deals before it falls (the
 // hero is allowed to fall mid-fight and the fight goes on), plus whatever
-// is still unfinished when the rounds run out or the rest goes negligible.
+// is still fighting when the rounds run out or the rest goes negligible.
+// The still-fighting positions are kept apart: they count lost, and the
+// average reads the damage they have already dealt.
 function forecastSpread(
   fight: Fight,
   heroHp: number,
@@ -252,7 +254,8 @@ function forecastSpread(
   finishedWeight: bigint; // fights the enemy lost, scaled to topRolls
   fallenWeight: bigint; // of those, those that reached the hero's HP
   damageWeight: bigint; // of those, weighted by the damage dealt
-  unfinishedWeight: bigint; // still fighting when the walk stopped
+  snappedWeight: bigint; // still fighting at the stop, scaled to topRolls
+  snappedDamageWeight: bigint; // of those, weighted by damage dealt so far
   topRolls: number;
 } {
   const yesOf = (roll: FightRoll): bigint =>
@@ -316,7 +319,9 @@ function forecastSpread(
     round++;
   }
 
-  // Everything still fighting when the walk stopped is unfinished.
+  // Everything still fighting when the walk stopped is unfinished. Its
+  // damage so far is kept with it: a fight the walk gave up on has still
+  // dealt real damage, and dropping it would nudge every average down.
   let topRolls = 0;
   for (const entry of frontier.values())
     if (entry.rolls > topRolls) topRolls = entry.rolls;
@@ -331,14 +336,19 @@ function forecastSpread(
     damageWeight += scaled * BigInt(damage);
     if (damage >= heroHp) fallenWeight += scaled;
   }
-  let unfinishedWeight = 0n;
-  for (const entry of frontier.values())
-    unfinishedWeight += entry.weight * pow20(topRolls - entry.rolls);
+  let snappedWeight = 0n;
+  let snappedDamageWeight = 0n;
+  for (const entry of frontier.values()) {
+    const scaled = entry.weight * pow20(topRolls - entry.rolls);
+    snappedWeight += scaled;
+    snappedDamageWeight += scaled * BigInt(heroHp - entry.position.heroHp);
+  }
   return {
     finishedWeight,
     fallenWeight,
     damageWeight,
-    unfinishedWeight,
+    snappedWeight,
+    snappedDamageWeight,
     topRolls,
   };
 }
@@ -390,8 +400,13 @@ export function hasRealLossChance(preview: WinnableCombatPreview): boolean {
 // come off the forecast's spread: the expected loss is the spread's
 // average taken as if the hero could not fall, rounded with every exact
 // half up; the chance to lose is the share of it that reaches the hero's
-// HP, plus whatever never finished. The refusal reads the same numbers it
-// shows.
+// HP, plus whatever never finished. The unfinished fights stand in the
+// average at the damage they have already dealt — dropping them would
+// drag a true half down — but their weight stays out of the denominator,
+// so a negligible tail can neither round a half off nor invent a cost.
+// When nothing finished within the rounds (the real fight would come
+// back unwon too), the average is the unfinished mass's damage so far.
+// The refusal reads the same numbers it shows.
 export function previewCombat(
   player: PlayerStats,
   enemy: EnemyEntity['stats'],
@@ -400,18 +415,16 @@ export function previewCombat(
   if (fight.heroDamage <= 0)
     return { winnable: false, reason: 'combat-unwinnable' };
   const spread = forecastSpread(fight, player.hp, enemy.hp);
-  // The enemy cannot be felled within the rounds, so the fight is lost
-  // all but surely.
-  if (spread.finishedWeight === 0n)
-    return { winnable: false, reason: 'combat-lethal' };
+  const meanWeight =
+    spread.finishedWeight === 0n ? spread.snappedWeight : spread.finishedWeight;
   const hpLoss = Number(
-    (2n * spread.damageWeight + spread.finishedWeight) /
-      (2n * spread.finishedWeight),
+    (2n * (spread.damageWeight + spread.snappedDamageWeight) + meanWeight) /
+      (2n * meanWeight),
   );
   if (hpLoss >= player.hp) return { winnable: false, reason: 'combat-lethal' };
   const lossChance = toFraction(
-    spread.fallenWeight + spread.unfinishedWeight,
-    spread.finishedWeight + spread.unfinishedWeight,
+    spread.fallenWeight + spread.snappedWeight,
+    spread.finishedWeight + spread.snappedWeight,
     spread.topRolls,
   );
   return {
