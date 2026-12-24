@@ -729,6 +729,11 @@ kbd {
   color: var(--text-dim);
 }
 
+.encounter-chance {
+  color: var(--danger);
+  font-weight: 700;
+}
+
 /* Fight and Cancel stack: side by side they take almost half the capped
    log's width and the prompt's text wraps past the fixed-height box. */
 .encounter-actions {
@@ -1306,6 +1311,12 @@ kbd {
   .button {
     min-width: 0;
   }
+
+  /* There is no room for the chance and "leaves you at ~n" both, so the
+     chance takes its place — only when a chance is shown. */
+  .encounter[data-kind='combat']:has(.encounter-chance) .encounter-after {
+    display: none;
+  }
 }
 
 /* Phone widths leave each narrow column under about 300px: too little for
@@ -1390,6 +1401,33 @@ kbd {
 
   .encounter-stats span {
     white-space: nowrap;
+  }
+
+  /* The cost line moves above the enemy's stats while the name stays on
+     top: the head's children join the info column so each can be ordered.
+     Only the combat card; shop and trader cards keep their own order. */
+  .encounter[data-kind='combat'] .encounter-head {
+    display: contents;
+  }
+
+  .encounter[data-kind='combat'] .encounter-head .message-tag {
+    order: -1;
+  }
+
+  .encounter[data-kind='combat'] .encounter-cost {
+    order: 0;
+  }
+
+  .encounter[data-kind='combat'] .encounter-head .encounter-stats {
+    order: 1;
+  }
+
+  .encounter[data-kind='combat'] .encounter-traits {
+    order: 2;
+  }
+
+  .encounter[data-kind='combat'] [data-testid='combat-hit-chances'] {
+    order: 3;
   }
 
   [data-testid='combat-hit-chances'],
