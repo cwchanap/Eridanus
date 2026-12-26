@@ -236,14 +236,14 @@ function renderEncounter(
   const name = assetKey ? pick(m.enemies, assetKey, m.ui.enemy) : m.ui.enemy;
   const hpAfter = state.player.hp - pending.preview.hpLoss;
   const chance = hasRealLossChance(pending.preview)
-    ? `<span class="encounter-chance" data-testid="combat-loss-chance" data-loss-chance="${percent(pending.preview.lossChance)}">${m.ui.chanceToLose(percent(pending.preview.lossChance))}</span> `
+    ? `<span class="encounter-chance" data-testid="combat-loss-chance" data-loss-chance="${percent(pending.preview.lossChance)}">${m.ui.chanceToLose(percent(pending.preview.lossChance))}</span>`
     : '';
   return `<section class="encounter" data-kind="combat" data-testid="combat-prompt" aria-label="${m.ui.combat}">
     ${portrait}
     <div class="encounter-info">
       <div class="encounter-head"><span class="message-tag">${name}</span>${stats}</div>
       ${traitChips}
-      <p class="encounter-cost"><span data-testid="combat-hp-loss">${m.ui.hpLoss(pending.preview.hpLoss)}</span> ${chance}<span class="encounter-after">${m.ui.leavesYouAt(hpAfter)}</span></p>
+      <p class="encounter-cost"><span data-testid="combat-hp-loss">${m.ui.hpLoss(pending.preview.hpLoss)}</span> <span class="encounter-after">${m.ui.leavesYouAt(hpAfter)}</span> ${chance}</p>
       <p class="encounter-stats" data-testid="combat-hit-chances" data-hero-hit="${percent(heroHit)}" data-enemy-hit="${percent(enemyHit)}">${m.ui.hitChances(percent(heroHit), percent(enemyHit))}</p>
     </div>
     <div class="encounter-actions">

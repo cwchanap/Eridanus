@@ -731,12 +731,24 @@ kbd {
 
 .encounter[data-kind='shop'] .encounter-refused {
   color: var(--danger);
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 600;
 }
 
+/* The chance-to-lose badge, as the mockups: a warm dark-red chip after
+   "leaves you at ~n" on desktop; below 1024 px it takes that text's
+   place, so it turns the pure red of the small-window frames. The chip
+   never breaks mid-label: wide system fonts (Linux) push it wholly to
+   the next line instead. */
 .encounter[data-kind='combat'] .encounter-chance {
-  color: var(--danger);
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: #7d2418;
+  color: #fff0e4;
   font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 /* Fight and Cancel stack: side by side they take almost half the capped
@@ -1322,6 +1334,14 @@ kbd {
   .encounter[data-kind='combat']:has(.encounter-chance) .encounter-after {
     display: none;
   }
+
+  /* The chance reads as the small-window frames' chip there. */
+  .encounter[data-kind='combat'] .encounter-chance {
+    background: #8f2018;
+    color: #fff;
+    line-height: 1.4;
+    padding: 0 8px;
+  }
 }
 
 /* Phone widths leave each narrow column under about 300px: too little for
@@ -1435,6 +1455,14 @@ kbd {
   .encounter-actions kbd {
     display: none;
   }
+
+  /* The chip is a line of its own here, left-aligned with the cost line's
+     first span, as in the mockups' narrowest frame. */
+  .encounter[data-kind='combat'] .encounter-chance {
+    display: block;
+    width: fit-content;
+    margin: 2px 0 0;
+  }
 }
 
 /* Four tabs and the Esc button outgrow the menu's header on the narrowest
@@ -1537,5 +1565,13 @@ kbd {
 
   .menu-backdrop {
     padding: 8px;
+  }
+
+  /* Short landscape: the chip stays inline on the cost line, right after
+     the HP loss, and never wraps mid-label. */
+  .encounter[data-kind='combat'] .encounter-chance {
+    display: inline-block;
+    margin-left: 6px;
+    white-space: nowrap;
   }
 }
