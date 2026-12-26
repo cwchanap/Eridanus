@@ -31,7 +31,8 @@ async function visibleBox(page: Page): Promise<Rect> {
 }
 
 // The whole element must lie within the visible box (±0.5 px), so a card
-// scrolled out of .log-body or clipped by the viewport fails here.
+// scrolled out of .log-body or clipped by the viewport fails here. A rect
+// alone survives visibility: hidden — pair it with toBeVisible().
 async function inside(page: Page, locator: Locator): Promise<void> {
   const box = await visibleBox(page);
   const rect = await rectOf(locator);
@@ -135,18 +136,37 @@ for (const view of VIEWS) {
           ),
         ).toHaveCount(1);
 
+        // Visibility first: a rect survives visibility: hidden, so each
+        // target must show before its box is checked against the visible
+        // area.
+        const fight = prompt.locator('[data-action="confirm"]');
+        const cancel = prompt.locator('[data-action="cancel"]');
+        await expect(chance).toBeVisible();
         await inside(page, chance);
-        await inside(page, prompt.locator('[data-action="confirm"]'));
-        await inside(page, prompt.locator('[data-action="cancel"]'));
+        await expect(fight).toBeVisible();
+        await inside(page, fight);
+        await expect(cancel).toBeVisible();
+        await inside(page, cancel);
 
         // The chance and "leaves you at ~n" share the line only where both
-        // fit; below 1024 px the chance wins.
+        // fit; below 1024 px the chance wins — display: none, not hidden by
+        // some other mechanism.
         const after = prompt.locator('.encounter-after');
-        if (view.width >= 1024) await expect(after).toBeVisible();
-        else await expect(after).toBeHidden();
+        if (view.width >= 1024) {
+          await expect(after).toBeVisible();
+          expect(
+            await after.evaluate((el) => getComputedStyle(el).display),
+          ).not.toBe('none');
+        } else {
+          expect(
+            await after.evaluate((el) => getComputedStyle(el).display),
+          ).toBe('none');
+        }
 
         // On a phone the cost line moves above the enemy's stats (the head
-        // is display: contents there, so read the stats' own rect).
+        // is display: contents there, so read the stats' own rect); the
+        // whole line must sit clear of the stats, not merely start above
+        // them.
         if (view.width <= 639) {
           const cost = await rectOf(prompt.locator('.encounter-cost'));
           const stats = await rectOf(
@@ -155,6 +175,10 @@ for (const view of VIEWS) {
           expect(cost.y, 'cost line above the enemy stats').toBeLessThan(
             stats.y,
           );
+          expect(
+            cost.y + cost.height,
+            'cost line clear of the enemy stats',
+          ).toBeLessThanOrEqual(stats.y + 0.5);
         }
       });
 
@@ -189,21 +213,33 @@ for (const view of VIEWS) {
         await expect(
           page.locator('.encounter-cost > [data-testid="blocked-reason"]'),
         ).toHaveCount(1);
+        await expect(refusal).toBeVisible();
         await inside(page, refusal);
         // No button moves when the refusal appears.
+        await expect(buy).toBeVisible();
+        await expect(leave).toBeVisible();
         expectUnchanged(await rectOf(buy), buyBefore, 'Buy');
         expectUnchanged(await rectOf(leave), leaveBefore, 'Leave');
 
         // A move while the prompt is open is refused below the card.
         await press(page, 'ArrowLeft');
-        await expect(page.getByTestId('blocked-reason')).toHaveCount(1);
-        await expect(page.getByTestId('blocked-reason')).toHaveAttribute(
+        const note = page.getByTestId('blocked-reason');
+        await expect(note).toHaveCount(1);
+        await expect(note).toHaveAttribute(
           'data-reason',
           'interaction-pending',
         );
+        // It is the message box's own card, and it sits below the prompt —
+        // never inside or above it.
+        await expect(note).toHaveClass(/message-blocked/);
         await expect(
           page.locator('.encounter-cost [data-testid="blocked-reason"]'),
         ).toHaveCount(0);
+        const cardRect = await rectOf(prompt);
+        const noteRect = await rectOf(note);
+        expect(noteRect.y, 'refusal below the card').toBeGreaterThanOrEqual(
+          cardRect.y + cardRect.height - 0.5,
+        );
 
         await leave.click();
         await expect(prompt).toHaveCount(0);
@@ -244,21 +280,34 @@ for (const view of VIEWS) {
         await expect(
           page.locator('.encounter-cost > [data-testid="blocked-reason"]'),
         ).toHaveCount(1);
+        await expect(refusal).toBeVisible();
         await inside(page, refusal);
-        for (const [i, offer] of offerRects.entries())
+        for (const [i, offer] of offerRects.entries()) {
+          await expect(offers.nth(i)).toBeVisible();
           expectUnchanged(await rectOf(offers.nth(i)), offer, `offer ${i + 1}`);
+        }
+        await expect(leave).toBeVisible();
         expectUnchanged(await rectOf(leave), leaveBefore, 'Leave');
 
         // A move while the prompt is open is refused below the card.
         await press(page, 'ArrowLeft');
-        await expect(page.getByTestId('blocked-reason')).toHaveCount(1);
-        await expect(page.getByTestId('blocked-reason')).toHaveAttribute(
+        const note = page.getByTestId('blocked-reason');
+        await expect(note).toHaveCount(1);
+        await expect(note).toHaveAttribute(
           'data-reason',
           'interaction-pending',
         );
+        // It is the message box's own card, and it sits below the prompt —
+        // never inside or above it.
+        await expect(note).toHaveClass(/message-blocked/);
         await expect(
           page.locator('.encounter-cost [data-testid="blocked-reason"]'),
         ).toHaveCount(0);
+        const cardRect = await rectOf(prompt);
+        const noteRect = await rectOf(note);
+        expect(noteRect.y, 'refusal below the card').toBeGreaterThanOrEqual(
+          cardRect.y + cardRect.height - 0.5,
+        );
 
         await leave.click();
         await expect(prompt).toHaveCount(0);
