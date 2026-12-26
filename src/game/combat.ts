@@ -261,15 +261,7 @@ function forecastSpread(
   capped: boolean; // the stop was the round cap, not a negligible tail
 } {
   const yesOf = (roll: FightRoll): bigint =>
-    BigInt(
-      Math.round(
-        (roll.by === 'hero'
-          ? fight.heroHit
-          : roll.by === 'again'
-            ? DOUBLE_STRIKE_CHANCE
-            : fight.enemyHit) * 20,
-      ),
-    );
+    BigInt(Math.round(roll.chance * 20));
 
   // Fights the enemy lost, bucketed by the total damage they took.
   const fallen = new Map<number, Bucket>();
@@ -378,6 +370,17 @@ function mergeBucket<K>(
   found.weight += weight;
 }
 
+// The fewest power of ten (1, 10, 100, 1000) that makes every value
+// whole — 0 when none does within 1000. A hair of float drift counts as
+// whole: stats are hand-entered decimals, not float products.
+function wholeScale(values: readonly number[]): number {
+  const wholeAt = (value: number, scale: number): boolean =>
+    Math.abs(value * scale - Math.round(value * scale)) < 1e-9;
+  for (const scale of [1, 10, 100, 1000])
+    if (values.every((value) => wholeAt(value, scale))) return scale;
+  return 0;
+}
+
 // A weight ratio as a plain number. The exact weights outrun Number long
 // before the fight is over, so both are shifted down by the same power of
 // twenty first — a relative hair off, far below anything a percentage
@@ -418,13 +421,35 @@ export function previewCombat(
   const fight = describeFight(player, enemy);
   if (fight.heroDamage <= 0)
     return { winnable: false, reason: 'combat-unwinnable' };
-  const spread = forecastSpread(fight, player.hp, enemy.hp);
+  // save.ts accepts any finite stat, so a hand-edited save can hand the
+  // walk a fractional HP or blow and BigInt would throw on one. Scale the
+  // whole fight to whole numbers (fewest powers of ten, rounding when
+  // none fits) and divide the scale back out of the mean below.
+  const scale =
+    wholeScale([player.hp, enemy.hp, fight.heroDamage, fight.enemyDamage]) || 1;
+  const toWhole = (value: number): number => {
+    const scaled = value * scale;
+    return Number.isInteger(scaled) ? scaled : Math.round(scaled);
+  };
+  const spread = forecastSpread(
+    {
+      ...fight,
+      heroDamage: toWhole(fight.heroDamage),
+      enemyDamage: toWhole(fight.enemyDamage),
+    },
+    toWhole(player.hp),
+    toWhole(enemy.hp),
+  );
   const meanWeight = spread.capped
     ? spread.finishedWeight + spread.snappedWeight
     : spread.finishedWeight;
+  // The weights read in scaled units, so the half-up rounding divides the
+  // scale back in and the mean is the real expected loss.
+  const scaleB = BigInt(scale);
   const hpLoss = Number(
-    (2n * (spread.damageWeight + spread.snappedDamageWeight) + meanWeight) /
-      (2n * meanWeight),
+    (2n * (spread.damageWeight + spread.snappedDamageWeight) +
+      scaleB * meanWeight) /
+      (2n * scaleB * meanWeight),
   );
   if (hpLoss >= player.hp) return { winnable: false, reason: 'combat-lethal' };
   const lossChance = toFraction(
