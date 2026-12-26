@@ -25,10 +25,14 @@ const MIN_LABEL_CSS = 11;
 // The label's share of its tile at 3× zoom: big enough to read, small
 // enough to leave the sprite under it visible.
 const LABEL_TILE_FRACTION = 0.17;
-// The label's box: 0.62 em per character (Cinzel digits and the `! ` prefix)
-// plus 0.25 em of padding on each end (WorldScene sets the same padding).
-const CHAR_EM = 0.62;
+// The label's box: about 0.62 em per character (Cinzel digits and the
+// `! ` prefix), the width estimate `labelFontSize` falls back to when the
+// caller does not measure the text.
+export const ESTIMATED_EM_PER_CHAR = 0.62;
 const PAD_EM = 0.25;
+// Below the floor the box is squeezed anyway, so thinner side padding
+// buys the characters room to stay readable.
+const TIGHT_PAD_EM = 0.1;
 // The margin kept clear of the tile's edge on each side, in CSS px.
 const EDGE_CSS = 1;
 
@@ -42,16 +46,32 @@ export function fightLabel(preview: CombatPreview): FightLabel {
   return { text: `${preview.hpLoss}`, tone: 'safe' };
 }
 
+// The label's side padding in em, for the size it will be drawn at:
+// normal until the size dips below the floor, tight while it shrinks.
+// WorldScene draws the same, so the drawn box keeps the fit.
+export function labelPaddingEm(fontSizeCss: number): number {
+  return fontSizeCss < MIN_LABEL_CSS ? TIGHT_PAD_EM : PAD_EM;
+}
+
 // The label's font size in CSS px: a share of the tile on screen, capped
 // at the largest size whose box (plus its padding and the edge margins)
 // stays inside the tile — so it scales with the map but shrinks where a
-// tile is too narrow, as on 683×325.
+// tile is too narrow, as on 683×325. `textEm` is the text's own width in
+// em; the default estimates it from the character count, and WorldScene
+// passes the width the browser measures.
 export function labelFontSize(
   text: string,
   zoom: number,
   pixelRatio: number,
+  textEm: number = ESTIMATED_EM_PER_CHAR * text.length,
 ): number {
   const tileCss = (TILE_SIZE * zoom) / pixelRatio;
-  const fits = (tileCss - 2 * EDGE_CSS) / (CHAR_EM * text.length + 2 * PAD_EM);
-  return Math.min(Math.max(MIN_LABEL_CSS, tileCss * LABEL_TILE_FRACTION), fits);
+  const share = Math.max(MIN_LABEL_CSS, tileCss * LABEL_TILE_FRACTION);
+  const fitWith = (paddingEm: number) =>
+    (tileCss - 2 * EDGE_CSS) / (textEm + 2 * paddingEm);
+  const size = Math.min(share, fitWith(PAD_EM));
+  // Shrinking below the floor anyway, so retry with the tight padding the
+  // label will then be drawn with.
+  if (size >= MIN_LABEL_CSS) return size;
+  return Math.min(share, fitWith(labelPaddingEm(size)));
 }

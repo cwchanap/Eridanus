@@ -4,7 +4,7 @@ import { findEntityById } from '../game/content';
 import type { PlayerStats } from '../game/types';
 import { TILE_SIZE } from './assets';
 import { followZoom, hudTop, logStrip, type Size } from './camera';
-import { fightLabel, labelFontSize } from './labels';
+import { fightLabel, labelFontSize, labelPaddingEm } from './labels';
 
 // The hero the deep floors are priced for. Against the Core Guardian the
 // spec pins `! 122` on the map and "38% chance to lose" in the prompt.
@@ -44,8 +44,14 @@ function tileCssAt(view: Size, ratio: number): number {
   return (TILE_SIZE * zoomAt(view, ratio)) / ratio;
 }
 
-// The label's box: 0.62 em per character plus the padding on both ends.
-const boxOf = (text: string): number => 0.62 * text.length + 0.5;
+// The label's box: 0.62 em per character plus the padding that size is
+// drawn with (tight once it dips below the 11 px floor).
+const boxOf = (text: string, size = 11): number =>
+  0.62 * text.length + 2 * labelPaddingEm(size);
+
+// Measured with the page's own canvas (`bold 100px Cinzel, serif`; Cinzel
+// is not shipped, so the system serif answers), em per whole label.
+const MEASURED_EM = { '✕': 0.84, '! 56': 1.583, '! 388': 2.083 } as const;
 
 describe('fightLabel', () => {
   it('shows ✕ for a fight the hero cannot hurt', () => {
@@ -121,7 +127,7 @@ describe('labelFontSize', () => {
     const tileCss = tileCssAt(SHORT, 1);
     const size = labelFontSize('! 388', zoomAt(SHORT, 1), 1);
     expect(size).toBeLessThan(11);
-    expect(size * boxOf('! 388')).toBeLessThanOrEqual(tileCss - 2);
+    expect(size * boxOf('! 388', size)).toBeLessThanOrEqual(tileCss - 2 + 1e-9);
     // The short mark still fits, so it keeps the floor size.
     expect(labelFontSize('✕', zoomAt(SHORT, 1), 1)).toBe(11);
   });
@@ -135,13 +141,70 @@ describe('labelFontSize', () => {
       ] as const) {
         const tileCss = tileCssAt(view, ratio);
         const size = labelFontSize(text, zoomAt(view, ratio), ratio);
-        const box = size * boxOf(text);
+        const box = size * boxOf(text, size);
         expect(box).toBeLessThanOrEqual(tileCss - 2 + 1e-9);
         // While the floor size fits the tile, the size never dips below it.
         if (11 * boxOf(text) <= tileCss - 2 + 1e-9) {
           expect(size).toBeGreaterThanOrEqual(11 - 1e-9);
         }
       }
+    }
+  });
+
+  it('sizes ! 388 from its real width, far above the estimate', () => {
+    const tileCss = tileCssAt(SHORT, 1);
+    const size = labelFontSize(
+      '! 388',
+      zoomAt(SHORT, 1),
+      1,
+      MEASURED_EM['! 388'],
+    );
+    // The estimate capped this label at ~4 px — the cost was unreadable.
+    expect(size).toBeGreaterThan(labelFontSize('! 388', zoomAt(SHORT, 1), 1));
+    expect(size).toBeGreaterThanOrEqual(5);
+    expect(size).toBeLessThanOrEqual(7);
+    expect(
+      size * (MEASURED_EM['! 388'] + 2 * labelPaddingEm(size)),
+    ).toBeLessThanOrEqual(tileCss - 2 + 1e-9);
+  });
+
+  it('gives ! 56 about seven to eight pixels on the same tile', () => {
+    const tileCss = tileCssAt(SHORT, 1);
+    const size = labelFontSize(
+      '! 56',
+      zoomAt(SHORT, 1),
+      1,
+      MEASURED_EM['! 56'],
+    );
+    expect(size).toBeGreaterThanOrEqual(7);
+    expect(size).toBeLessThanOrEqual(8);
+    expect(
+      size * (MEASURED_EM['! 56'] + 2 * labelPaddingEm(size)),
+    ).toBeLessThanOrEqual(tileCss - 2 + 1e-9);
+  });
+
+  it('keeps the normal padding, and the old size, while the label fits', () => {
+    const size = labelFontSize(
+      '! 388',
+      zoomAt(DESKTOP, 1),
+      1,
+      MEASURED_EM['! 388'],
+    );
+    expect(size).toBeCloseTo(16.32, 10);
+    expect(labelPaddingEm(size)).toBe(0.25);
+  });
+
+  it('tightens the padding exactly while the size dips below the floor', () => {
+    const cases = [
+      ['! 388', MEASURED_EM['! 388'], SHORT, 1],
+      ['! 56', MEASURED_EM['! 56'], SHORT, 1],
+      ['✕', MEASURED_EM['✕'], SHORT, 1],
+      ['! 388', MEASURED_EM['! 388'], PHONE, 2],
+      ['! 388', MEASURED_EM['! 388'], DESKTOP, 1],
+    ] as const;
+    for (const [text, em, view, ratio] of cases) {
+      const size = labelFontSize(text, zoomAt(view, ratio), ratio, em);
+      expect(labelPaddingEm(size)).toBe(size < 11 ? 0.1 : 0.25);
     }
   });
 });
