@@ -33,6 +33,7 @@ export const en = {
     hpLoss: (loss: number) => `HP loss: ~${loss}`,
     hitChances: (you: number, it: number) => `You hit ${you}% · It hits ${it}%`,
     leavesYouAt: (hp: number) => `leaves you at ~${hp}`,
+    chanceToLose: (percent: number) => `${percent}% chance to lose`,
     fight: 'Fight',
     cancel: 'Cancel',
     // Battle (the fight playing out)
@@ -151,7 +152,7 @@ export const en = {
     'combat-unwinnable': 'Your attack cannot damage this enemy.',
     'combat-lethal': 'This fight would likely defeat you.',
     'reward-already-taken': 'The reward has already been claimed.',
-    'not-enough-gold': 'You do not have enough gold for that yet.',
+    'not-enough-gold': 'Not enough gold.',
   } satisfies Record<BlockedReason, string>,
   // Enemies are named by their art: content gives them stats, not names.
   enemies: {

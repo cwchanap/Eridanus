@@ -27,6 +27,7 @@ const pending: SessionState = {
       hpLoss: 9,
       heroHit: 1,
       enemyHit: 0.9,
+      lossChance: 0,
     },
   },
 };

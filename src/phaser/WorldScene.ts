@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { previewCombat } from '../game/combat';
 import { MAPS, findEntityById, getActiveEntities } from '../game/content';
 import type {
   Blow,
@@ -41,7 +42,29 @@ import {
   logStrip,
   type Point,
 } from './camera';
+import {
+  ESTIMATED_EM_PER_CHAR,
+  LABEL_STYLE,
+  fightLabel,
+  fitFightLabel,
+} from './labels';
 import { keyChoice, keyDirection } from './keys';
+
+// The family every fight-cost label is drawn (and measured) with.
+const LABEL_FONT_FAMILY = 'Cinzel, serif';
+
+// One scratch 2D context measures a label's real text width, so its font
+// is sized from what is drawn instead of the per-character estimate; the
+// estimate covers contexts without a canvas (unit tests).
+let labelMeasure: CanvasRenderingContext2D | null | undefined;
+
+function textEm(text: string): number {
+  if (labelMeasure === undefined)
+    labelMeasure = document.createElement('canvas').getContext('2d');
+  if (!labelMeasure) return ESTIMATED_EM_PER_CHAR * text.length;
+  labelMeasure.font = `bold 100px ${LABEL_FONT_FAMILY}`;
+  return labelMeasure.measureText(text).width / 100;
+}
 
 export type WorldSceneDeps = {
   getSession: () => SessionState;
@@ -367,6 +390,39 @@ export class WorldScene extends Phaser.Scene {
           .image(feet.x, feet.y, assetKey)
           .setOrigin(0.5, 1)
           .setScale(SPRITE_SCALE);
+      }
+    }
+
+    // Fight-cost labels at each enemy's foot, over its sprite. A playing
+    // battle redraws on every blow with the pre-fight map (the enemy still
+    // standing), so the labels wait until it ends.
+    if (!strike) {
+      for (const entity of getActiveEntities(state)) {
+        if (entity.kind !== 'enemy') continue;
+        const label = fightLabel(previewCombat(state.player, entity.stats));
+        const fitted = fitFightLabel(label, zoom, ratio, textEm);
+        // Created at the camera's resolution and scaled back, so the text
+        // stays crisp at any zoom (as the damage number below).
+        const fontSize = Math.max(1, Math.round(fitted.fontSize * ratio));
+        this.add
+          .text(
+            (entity.tile.x + 0.5) * TILE_SIZE,
+            (entity.tile.y + 1) * TILE_SIZE,
+            fitted.text,
+            {
+              fontFamily: LABEL_FONT_FAMILY,
+              fontSize: `${fontSize}px`,
+              fontStyle: 'bold',
+              color: LABEL_STYLE[fitted.tone].color,
+              backgroundColor: LABEL_STYLE[fitted.tone].backgroundColor,
+              padding: {
+                x: Math.round(fontSize * fitted.paddingEm),
+                y: Math.round(fontSize * 0.08),
+              },
+            },
+          )
+          .setOrigin(0.5, 1)
+          .setScale((fitted.fontSize * ratio) / zoom / fontSize);
       }
     }
 

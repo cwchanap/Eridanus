@@ -2,12 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { createInitialGameState } from './state';
 import { findEntityById } from './content';
 import {
+  hasRealLossChance,
   hitChance,
   previewCombat,
   resolveCombat,
   simulateFight,
 } from './combat';
-import type { Blow, EnemyEntity, PlayerStats, Rng, Stat } from './types';
+import type {
+  Blow,
+  CombatPreview,
+  EnemyEntity,
+  PlayerStats,
+  Rng,
+  Stat,
+} from './types';
 
 const enemy = findEntityById('floor1-gatekeeper');
 if (!enemy || enemy.kind !== 'enemy') throw new Error('test enemy missing');
@@ -80,6 +88,7 @@ describe('combat', () => {
       hpLoss: 15,
       heroHit: 1,
       enemyHit: 1,
+      lossChance: 0,
     });
     expect(previewCombat({ ...even, attack: 12 }, enemy.stats)).toEqual({
       winnable: true,
@@ -87,6 +96,7 @@ describe('combat', () => {
       hpLoss: 10,
       heroHit: 1,
       enemyHit: 1,
+      lossChance: 0,
     });
   });
 
@@ -101,6 +111,7 @@ describe('combat', () => {
       hpLoss: 9,
       heroHit: 1,
       enemyHit: 0.9,
+      lossChance: 0,
     });
   });
 
@@ -143,6 +154,7 @@ describe('combat', () => {
       hpLoss: 112,
       heroHit: 1,
       enemyHit: 0.85,
+      lossChance: 0,
     });
     // The whole tower's loot (ATK 43, DEF 43) makes it cheaper, not free.
     expect(
@@ -454,6 +466,61 @@ describe('combat', () => {
     expect(blows[blows.length - 1]).toMatchObject({ heroHp: 20, enemyHp: 0 });
   });
 
+  it('plays a fixed roll sequence the same whatever the forecast does', () => {
+    // Every roll below: enemy hits and follow-ups land, misses and procs
+    // fall where they may. The forecast rework must not move one blow.
+    const player = { hp: 50, attack: 11, defense: 3, agility: 5, gold: 0 };
+    const foe = {
+      hp: 34,
+      attack: 9,
+      defense: 2,
+      agility: 4,
+      firstStrike: true as const,
+      doubleStrike: true as const,
+      pierce: 1,
+    };
+    const { blows, won } = simulateFight(
+      player,
+      foe,
+      rolls(
+        0.1,
+        0.2,
+        0.3,
+        0.35,
+        0.5,
+        0.25,
+        0.6,
+        0.1,
+        0.15,
+        0.96,
+        0.05,
+        0.5,
+        0,
+        0,
+        0.99,
+        0.98,
+        0.97,
+        0.96,
+        0.95,
+        0,
+      ),
+    );
+    expect(won).toBe(true);
+    expect(blows).toEqual([
+      { by: 'enemy', hit: true, damage: 7, heroHp: 43, enemyHp: 34 },
+      { by: 'enemy', hit: true, damage: 7, heroHp: 36, enemyHp: 34 },
+      { by: 'hero', hit: true, damage: 9, heroHp: 36, enemyHp: 25 },
+      { by: 'enemy', hit: true, damage: 7, heroHp: 29, enemyHp: 25 },
+      { by: 'enemy', hit: true, damage: 7, heroHp: 22, enemyHp: 25 },
+      { by: 'hero', hit: true, damage: 9, heroHp: 22, enemyHp: 16 },
+      { by: 'enemy', hit: true, damage: 7, heroHp: 15, enemyHp: 16 },
+      { by: 'hero', hit: true, damage: 9, heroHp: 15, enemyHp: 7 },
+      { by: 'enemy', hit: true, damage: 7, heroHp: 8, enemyHp: 7 },
+      { by: 'enemy', hit: true, damage: 7, heroHp: 1, enemyHp: 7 },
+      { by: 'hero', hit: true, damage: 9, heroHp: 1, enemyHp: 0 },
+    ]);
+  });
+
   it('beats the hero back to the village when the rolls go against them', () => {
     // The average loss (9) leaves two HP to spare, but every blow landing
     // costs 10.
@@ -675,6 +742,7 @@ describe('combat traits', () => {
       hpLoss: 16,
       heroHit: 1,
       enemyHit: 1,
+      lossChance: 0,
     });
     expect(previewCombat(hero, { ...base, firstStrike: true })).toMatchObject({
       hpLoss: 24,
@@ -734,6 +802,423 @@ describe('combat traits', () => {
       winnable: false,
       reason: 'combat-lethal',
     });
+  });
+
+  const lossChanceOf = (preview: CombatPreview): number => {
+    if (!preview.winnable) throw new Error('expected a winnable forecast');
+    return preview.lossChance;
+  };
+
+  describe('fight forecast', () => {
+    // HP 139, ATK 37, DEF 35: the spec's example against the Core Guardian
+    // (HP 114, ATK 59, DEF 18, AGI 2, first strike).
+    const exampleHero = {
+      hp: 139,
+      attack: 37,
+      defense: 35,
+      agility: 5,
+      gold: 0,
+    };
+
+    it('prices the guardian example at 122 HP and a 38% chance to lose', () => {
+      const preview = previewCombat(exampleHero, boss.stats);
+      if (!preview.winnable) throw new Error('expected a winnable forecast');
+      expect(preview).toMatchObject({
+        winnable: true,
+        hitsNeeded: 6,
+        hpLoss: 122,
+        heroHit: 1,
+        enemyHit: 0.85,
+      });
+      // Six enemy turns, each landing with p = 0.85: falling takes all six.
+      expect(preview.lossChance).toBeCloseTo(0.85 ** 6, 10);
+      expect(Math.round(preview.lossChance * 100)).toBe(38);
+      expect(hasRealLossChance(preview)).toBe(true);
+    });
+
+    it('gives a fight that cannot kill a zero chance to lose', () => {
+      // Every answer lands in the worst case and still costs 15 of 30.
+      const preview = previewCombat(even, enemy.stats);
+      if (!preview.winnable) throw new Error('expected a winnable forecast');
+      expect(preview.lossChance).toBe(0);
+      expect(hasRealLossChance(preview)).toBe(false);
+    });
+
+    it('raises the chance to lose for each enemy trait', () => {
+      const hero = { hp: 24, attack: 12, defense: 4, agility: 5, gold: 0 };
+      const base = { hp: 30, attack: 12, defense: 2, agility: 4 };
+      // The hero is quicker, so the rounds are fixed: three hits, two
+      // answers of 8, and 16 damage can never fell 24 HP.
+      expect(previewCombat(hero, base)).toMatchObject({
+        winnable: true,
+        hpLoss: 15,
+        lossChance: 0,
+      });
+      // First strike adds its answer: three blows of 8 can just kill.
+      const opener = previewCombat(hero, { ...base, firstStrike: true });
+      expect(opener).toMatchObject({ winnable: true, hpLoss: 23 });
+      expect(lossChanceOf(opener)).toBeCloseTo(0.95 ** 3, 10);
+      // A follow-up procs on 2 of 5 turns; 24 HP falls on 3 of 4 blows.
+      const twin = previewCombat(hero, { ...base, doubleStrike: true });
+      expect(twin).toMatchObject({ winnable: true, hpLoss: 21 });
+      expect(lossChanceOf(twin)).toBeCloseTo(0.569297, 10);
+
+      // A missy hero stretches the rounds, and pierce then crosses the
+      // hero's HP one blow sooner than the plain blows do (three landed
+      // blows of 10 fell 25 HP where plain blows need four of 8).
+      const missyHero = { hp: 25, attack: 12, defense: 4, agility: 5, gold: 0 };
+      const quick = { hp: 30, attack: 12, defense: 2, agility: 6 };
+      const plain = previewCombat(missyHero, quick);
+      expect(plain).toMatchObject({ winnable: true, hpLoss: 17 });
+      const pierced = previewCombat(missyHero, { ...quick, pierce: 2 });
+      expect(pierced).toMatchObject({ winnable: true, hpLoss: 22 });
+      expect(lossChanceOf(pierced)).toBeGreaterThan(lossChanceOf(plain));
+    });
+
+    it('refuses the reading-room wisp one HP lower than before', () => {
+      const wisp = findEntityById('floor2-reading-wisp-1');
+      if (wisp?.kind !== 'enemy')
+        throw new Error('floor2-reading-wisp-1 missing');
+      const hero = (hp: number) => ({
+        hp,
+        attack: 35,
+        defense: 16,
+        agility: 5,
+        gold: 0,
+      });
+      // Six hits kill it, so five wisp turns follow; each lands 19 of 20
+      // main blows and procs 2 of 5 follow-ups of 30. That is exactly 199.5
+      // expected, which now rounds up and refuses 200 HP.
+      expect(previewCombat(hero(199), wisp.stats)).toEqual({
+        winnable: false,
+        reason: 'combat-lethal',
+      });
+      expect(previewCombat(hero(200), wisp.stats)).toEqual({
+        winnable: false,
+        reason: 'combat-lethal',
+      });
+      expect(previewCombat(hero(201), wisp.stats)).toMatchObject({
+        winnable: true,
+        hpLoss: 200,
+      });
+    });
+
+    it('carries the discarded tail into the average, so a true half still rounds up', () => {
+      // A one-hit enemy answering every missed swing with 2: the full
+      // average is Σ 0.8·0.2^m·2m = exactly 0.5 HP. Averaging only the
+      // fights the walk finished dropped the negligible tail and showed
+      // 0; carrying the tail's damage so far pins the half, so it reads
+      // 1 and refuses a 1-HP hero.
+      const hero = { hp: 10, attack: 10, defense: 0, agility: 1, gold: 0 };
+      const foe = { hp: 5, attack: 2, defense: 0, agility: 5 };
+      const preview = previewCombat(hero, foe);
+      if (!preview.winnable) throw new Error('expected a winnable forecast');
+      expect(preview).toMatchObject({
+        winnable: true,
+        hitsNeeded: 1,
+        hpLoss: 1,
+        heroHit: 0.8,
+        enemyHit: 1,
+      });
+      expect(previewCombat({ ...hero, hp: 1 }, foe)).toEqual({
+        winnable: false,
+        reason: 'combat-lethal',
+      });
+    });
+
+    it('calls a fight that runs out of rounds lost, in the fight and the forecast', () => {
+      // 130 hits at half a chance a swing: the enemy survives 200 rounds
+      // all but always, and its single damage cannot even scratch the hero.
+      const hero = { hp: 1000, attack: 10, defense: 9, agility: 5, gold: 0 };
+      const endless = { hp: 1300, attack: 1, defense: 0, agility: 15 };
+      expect(simulateFight(hero, endless, () => 1).won).toBe(false);
+      const preview = previewCombat(hero, endless);
+      expect(preview).toMatchObject({ winnable: true, hpLoss: 0 });
+      expect(lossChanceOf(preview)).toBeGreaterThan(0.99);
+      expect(lossChanceOf(preview)).toBeLessThan(1);
+    });
+
+    it('keeps a fight that outlasts the rounds winnable at no average cost', () => {
+      // 201 certain hits to fell it, and not a scratch in return: nothing
+      // finishes within 200 rounds, so the fight counts lost all the same
+      // — but it is not refused, its average cost is 0, and the real fight
+      // comes back unwon rather than never ending.
+      const hero = { hp: 100, attack: 1, defense: 9, agility: 5, gold: 0 };
+      const foe = { hp: 201, attack: 1, defense: 0, agility: 5 };
+      expect(previewCombat(hero, foe)).toEqual({
+        winnable: true,
+        hitsNeeded: 201,
+        hpLoss: 0,
+        heroHit: 1,
+        enemyHit: 1,
+        lossChance: 1,
+      });
+      expect(simulateFight(hero, foe, () => 0).won).toBe(false);
+    });
+
+    it('weighs a substantial cap tail into the average, not the sliver that finished', () => {
+      // 200 hits at half a chance a swing: within 200 rounds only 2^-200
+      // of the fights finish, and the enemy's single damage piles up in
+      // every round it is still standing. A tail this size is not
+      // negligible, so at the cap its weight joins the average — there
+      // its damage so far is its final damage in the capped process —
+      // reading 200 HP all lost; dividing the piled-up damage by the
+      // finished sliver alone instead refused a fight that costs 399.
+      const hero = { hp: 1000, attack: 1, defense: 9, agility: 5, gold: 0 };
+      const foe = { hp: 200, attack: 10, defense: 0, agility: 15 };
+      const preview = previewCombat(hero, foe);
+      if (!preview.winnable) throw new Error('expected a winnable forecast');
+      expect(preview).toMatchObject({
+        winnable: true,
+        hitsNeeded: 200,
+        hpLoss: 200,
+        heroHit: 0.5,
+        enemyHit: 1,
+      });
+      expect(preview.lossChance).toBe(1);
+      expect(hasRealLossChance(preview)).toBe(true);
+      // The real fight agrees it is lost at the rounds: a hero that never
+      // lands against an enemy that always does runs out the clock.
+      expect(simulateFight(hero, foe, () => 0.75).won).toBe(false);
+    });
+
+    it('turns the label red from a rounded 5% chance', () => {
+      // 19 guardian turns must all land to reach 456 HP: 0.85^19 = 4.56%,
+      // which rounds to a full 5 percent and counts as real.
+      const borderline = previewCombat(
+        { hp: 456, attack: 24, defense: 35, agility: 5, gold: 0 },
+        boss.stats,
+      );
+      if (!borderline.winnable) throw new Error('expected a winnable forecast');
+      expect(borderline).toMatchObject({ winnable: true, hpLoss: 388 });
+      expect(Math.round(borderline.lossChance * 100)).toBe(5);
+      expect(hasRealLossChance(borderline)).toBe(true);
+      // One turn more: 0.85^20 = 3.88% rounds below the line and shows
+      // nothing.
+      const below = previewCombat(
+        { hp: 480, attack: 24, defense: 35, agility: 5, gold: 0 },
+        { hp: 120, attack: 59, defense: 18, agility: 2, firstStrike: true },
+      );
+      if (!below.winnable) throw new Error('expected a winnable forecast');
+      expect(below).toMatchObject({ winnable: true, hpLoss: 408 });
+      expect(Math.round(below.lossChance * 100)).toBe(4);
+      expect(hasRealLossChance(below)).toBe(false);
+      // Just under the line from the missy side: HP 414, ATK 37, DEF 0,
+      // AGI 1. Six hits of 19 fell the guardian, the hero misses on 1 of
+      // 20 swings, and the slower hero eats all 8 turns of 59 it needs
+      // (7 of them reach 413 of 414): the chance is the chance those
+      // swings stretch to 8, P(< 6 hits in 7 swings at 95%) = 4.438% —
+      // the nearest the guardian gets to the line from below. It rounds
+      // to 4 and shows nothing.
+      const justBelow = previewCombat(
+        { hp: 414, attack: 37, defense: 0, agility: 1, gold: 0 },
+        boss.stats,
+      );
+      if (!justBelow.winnable) throw new Error('expected a winnable forecast');
+      expect(justBelow).toMatchObject({ winnable: true, hpLoss: 373 });
+      expect(justBelow.lossChance).toBeGreaterThan(0.0443);
+      expect(justBelow.lossChance).toBeLessThan(0.045);
+      expect(Math.round(justBelow.lossChance * 100)).toBe(4);
+      expect(hasRealLossChance(justBelow)).toBe(false);
+    });
+
+    it('forecasts a fight the save lets hold fractional stats', () => {
+      // save.ts accepts any finite stat, so a hand-edited save can hand
+      // the walk a fractional blow; BigInt(damage) once threw RangeError
+      // inside the forecast. The fight scales to whole numbers and reads
+      // the same cost in the hero's own HP.
+      const hero = { hp: 20.5, attack: 10, defense: 2.5, agility: 5, gold: 0 };
+      const foe = { hp: 12.5, attack: 6, defense: 0, agility: 5 };
+      const preview = previewCombat(hero, foe);
+      if (!preview.winnable) throw new Error('expected a winnable forecast');
+      // Two hits fell 12.5 HP; the enemy answers once for 6 − 2.5 = 3.5.
+      // The mean comes back in the hero's own HP and rounds half-up, as
+      // every whole-fight mean does (the wisp's 199.5): 3.5 → 4.
+      expect(preview).toMatchObject({ hitsNeeded: 2, hpLoss: 4 });
+      expect(preview.lossChance).toBe(0);
+    });
+
+    it('rounds a fight no power of ten can scale to whole numbers', () => {
+      // 1.2345678 is still fractional at ×1000, so the blow rounds to 1:
+      // three hero swings, two answers, 2 HP the cost.
+      const hero = { hp: 50, attack: 10, defense: 0, agility: 5, gold: 0 };
+      const foe = { hp: 30, attack: 1.2345678, defense: 0, agility: 5 };
+      const preview = previewCombat(hero, foe);
+      if (!preview.winnable) throw new Error('expected a winnable forecast');
+      expect(preview).toMatchObject({ hitsNeeded: 3, hpLoss: 2 });
+      expect(preview.lossChance).toBe(0);
+    });
+
+    it('agrees with played-out fights', () => {
+      // A deterministic mulberry32, so a failure replays exactly.
+      const seeded = (seed: number): Rng => {
+        let state = seed;
+        return () => {
+          state = (state + 0x6d2b79f5) | 0;
+          let t = Math.imul(state ^ (state >>> 15), 1 | state);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      };
+      // Plays the fight through the same simulateFight the game runs, so
+      // the sample can only diverge from the forecast if the two really
+      // disagree. An unwon fight (fell, or out of rounds) matches the
+      // forecast's lost share; its damage is the hero's whole HP.
+      const SAMPLES = 20000;
+      const check = (
+        player: PlayerStats,
+        foe: EnemyEntity['stats'],
+        seed: number,
+      ) => {
+        const preview = previewCombat(player, foe);
+        if (!preview.winnable) throw new Error('expected a winnable forecast');
+        const { hpLoss, lossChance: chance } = preview;
+        const rng = seeded(seed);
+        let lost = 0;
+        let wonFights = 0;
+        let wonDamage = 0;
+        for (let i = 0; i < SAMPLES; i++) {
+          const { blows, won } = simulateFight(player, foe, rng);
+          if (!won) {
+            lost++;
+            continue;
+          }
+          wonFights++;
+          wonDamage += player.hp - blows[blows.length - 1]!.heroHp;
+        }
+        expect(lost / SAMPLES).toBeGreaterThanOrEqual(chance - 0.02);
+        expect(lost / SAMPLES).toBeLessThanOrEqual(chance + 0.02);
+        const average = wonDamage / wonFights;
+        // A won fight never costs more than the average that also counts
+        // the lost ones.
+        expect(average).toBeLessThanOrEqual(hpLoss + 0.5);
+        // Where the fight cannot kill, every played fight is won, so the
+        // won fights' average is the forecast's average outright.
+        if (chance <= 0.005) {
+          expect(average).toBeGreaterThanOrEqual(hpLoss * 0.95 - 0.5);
+          expect(average).toBeLessThanOrEqual(hpLoss * 1.05 + 0.5);
+        }
+      };
+      check(exampleHero, boss.stats, 20260101);
+      check(
+        { hp: 25, attack: 12, defense: 4, agility: 5, gold: 0 },
+        { hp: 30, attack: 12, defense: 2, agility: 6, doubleStrike: true },
+        20260102,
+      );
+      check(
+        { hp: 35, attack: 15, defense: 6, agility: 5, gold: 0 },
+        {
+          hp: 44,
+          attack: 8,
+          defense: 5,
+          agility: 7,
+          firstStrike: true,
+          doubleStrike: true,
+          pierce: 2,
+        },
+        20260103,
+      );
+      // A fight that cannot kill: won fights are all of them, so the
+      // damage check applies outright.
+      check(
+        { hp: 24, attack: 12, defense: 4, agility: 5, gold: 0 },
+        { hp: 30, attack: 12, defense: 2, agility: 4 },
+        20260104,
+      );
+    });
+
+    it('keeps the closed formula where no exact half is involved', () => {
+      // The forecast must land where the old closed form landed, except at
+      // an exact half, which now always rounds up whatever the floats did.
+      const oldLoss = (
+        player: PlayerStats,
+        foe: EnemyEntity['stats'],
+      ): number => {
+        const playerDamage = Math.max(
+          0,
+          player.attack - Math.max(0, foe.defense),
+        );
+        const hitsNeeded = Math.ceil(foe.hp / playerDamage);
+        const heroHit = hitChance(player.agility, foe.agility);
+        const enemyHit = hitChance(foe.agility, player.agility);
+        const enemyDamage = Math.max(
+          0,
+          foe.attack - Math.max(0, player.defense - (foe.pierce ?? 0)),
+        );
+        const enemyTurns = hitsNeeded / heroHit - 1 + (foe.firstStrike ? 1 : 0);
+        const swings = 1 + (foe.doubleStrike ? 0.4 : 0);
+        return Math.round(enemyTurns * swings * enemyHit * enemyDamage);
+      };
+      // The same average in exact twentieths: every roll chance is a
+      // multiple of a twentieth, so the exact half is detectable.
+      const exactLoss = (
+        player: PlayerStats,
+        foe: EnemyEntity['stats'],
+      ): { halfUp: number; half: boolean } => {
+        const playerDamage = Math.max(
+          0,
+          player.attack - Math.max(0, foe.defense),
+        );
+        const hitsNeeded = Math.ceil(foe.hp / playerDamage);
+        const heroHit20 = Math.round(
+          hitChance(player.agility, foe.agility) * 20,
+        );
+        const enemyHit20 = Math.round(
+          hitChance(foe.agility, player.agility) * 20,
+        );
+        const enemyDamage = Math.max(
+          0,
+          foe.attack - Math.max(0, player.defense - (foe.pierce ?? 0)),
+        );
+        const turns20 = BigInt(
+          hitsNeeded * 20 - (foe.firstStrike ? 0 : heroHit20),
+        );
+        const swings20 = BigInt(20 + (foe.doubleStrike ? 8 : 0));
+        const num = turns20 * swings20 * BigInt(enemyHit20 * enemyDamage);
+        const den = BigInt(heroHit20 * 400);
+        return {
+          halfUp: Number((2n * num + den) / (2n * den)),
+          half: (2n * num) % (2n * den) === den,
+        };
+      };
+      const player = { hp: 4000, attack: 30, defense: 4, agility: 5, gold: 0 };
+      for (const hitsNeeded of [1, 2, 3, 5, 8]) {
+        for (const enemyDamage of [4, 24]) {
+          for (const enemyAgility of [2, 4, 5, 6, 8, 15]) {
+            for (const firstStrike of [false, true]) {
+              for (const doubleStrike of [false, true]) {
+                for (const pierce of [0, 3]) {
+                  const foe: EnemyEntity['stats'] = {
+                    hp: (hitsNeeded - 1) * 12 + 1,
+                    attack: enemyDamage + (pierce ? 1 : 4),
+                    defense: 18,
+                    agility: enemyAgility,
+                    ...(firstStrike ? { firstStrike: true } : {}),
+                    ...(doubleStrike ? { doubleStrike: true } : {}),
+                    pierce,
+                  };
+                  const label = `${hitsNeeded}/${enemyDamage}/agi${enemyAgility}/${firstStrike ? 'fs' : ''}${doubleStrike ? 'ds' : ''}${pierce ? 'p' : ''}`;
+                  const preview = previewCombat(player, foe);
+                  if (!preview.winnable)
+                    throw new Error(`unexpected refusal at ${label}`);
+                  const exact = exactLoss(player, foe);
+                  expect(preview.hpLoss, label).toBe(exact.halfUp);
+                  if (exact.half) {
+                    const old = oldLoss(player, foe);
+                    expect(
+                      old === exact.halfUp || old === exact.halfUp - 1,
+                      `${label} old ${old} vs ${exact.halfUp}`,
+                    ).toBe(true);
+                  } else {
+                    expect(preview.hpLoss, label).toBe(oldLoss(player, foe));
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }, 30_000);
   });
 
   const stateAt = (player: typeof hero) => ({
