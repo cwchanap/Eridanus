@@ -39,8 +39,10 @@ import {
   type Size,
 } from '../../src/phaser/camera';
 import {
+  ESTIMATED_EM_PER_CHAR,
   fightLabel,
   labelFontSize,
+  labelPaddingEm,
   type FightLabel,
 } from '../../src/phaser/labels';
 import { routeMoves } from '../helpers/route';
@@ -183,7 +185,9 @@ type IndexedEnemy = {
   tone: string | null;
   fontSizeCss: number | null;
   tileRect: Rect;
-  // The projected box from the same width estimate that caps the font.
+  // The projected box from the same width that caps the font (the text's
+  // measured width when `textEmOf` is given, the per-character estimate
+  // otherwise).
   labelRect: Rect | null;
   // Whether the label box lies wholly inside the viewport: a tile can
   // intersect the viewport while its label sits off-screen. Always false
@@ -322,14 +326,16 @@ const press = async (
 
 // The labels WorldScene would draw for `save`, projected to CSS pixels
 // with the same pure camera math display.spec.ts uses. This projection
-// check pins the real browser's camera math: each estimated box must sit
-// inside its own tile (±1 px). With `noLabels` (a fight playing) every
-// on-screen enemy is still listed, with no label expected.
+// check pins the real browser's camera math: each box must sit inside its
+// own tile (±1 px). With `noLabels` (a fight playing) every on-screen
+// enemy is still listed, with no label expected. With `textEmOf` the box
+// uses each text's real width, what the scene itself sizes from; without
+// it, the estimate.
 function projectedLabels(
   view: Size,
   heroTile: Tile,
   save: GameState,
-  opts: { noLabels?: boolean } = {},
+  opts: { noLabels?: boolean; textEmOf?: (text: string) => number } = {},
 ): IndexedEnemy[] {
   const strip = logStrip(view.width);
   const top = hudTop(view.width, view.height);
@@ -376,8 +382,11 @@ function projectedLabels(
       continue;
     }
     const label = labelOf(save.player, entity);
-    const font = labelFontSize(label.text, zoom, 1);
-    const width = font * (0.62 * label.text.length + 0.5);
+    const em = opts.textEmOf
+      ? opts.textEmOf(label.text)
+      : ESTIMATED_EM_PER_CHAR * label.text.length;
+    const font = labelFontSize(label.text, zoom, 1, em);
+    const width = font * (em + 2 * labelPaddingEm(font));
     const height = font * 1.36;
     // The text sits at the tile's foot, centred, origin (0.5, 1).
     const foot = toCss({
@@ -443,6 +452,25 @@ async function measureTexts(
   }, texts);
 }
 
+// The width of each text in em, measured with the same canvas probe
+// WorldScene measures labels with (`bold 100px Cinzel, serif`).
+async function textEmProbe(
+  page: Page,
+  texts: string[],
+): Promise<(text: string) => number> {
+  const pairs = await page.evaluate(async (labels) => {
+    await document.fonts.ready;
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.font = 'bold 100px Cinzel, serif';
+    return labels.map((text): [string, number] => [
+      text,
+      ctx.measureText(text).width / 100,
+    ]);
+  }, texts);
+  const ems = new Map(pairs);
+  return (text) => ems.get(text) ?? ESTIMATED_EM_PER_CHAR * text.length;
+}
+
 async function capture(
   page: Page,
   testInfo: TestInfo,
@@ -460,7 +488,16 @@ async function capture(
   await page.locator('#game canvas').waitFor({ state: 'visible' });
   await page.waitForTimeout(300);
   const view = page.viewportSize()!;
-  const enemies = projectedLabels(view, opts.tile, opts.save);
+  // The labels' real width, measured with the same canvas probe WorldScene
+  // measures with, so the projection matches what is drawn.
+  const textEmOf = await textEmProbe(page, [
+    ...new Set(
+      getActiveEntities(opts.save)
+        .filter((entity): entity is EnemyEntity => entity.kind === 'enemy')
+        .map((entity) => labelOf(opts.save.player, entity).text),
+    ),
+  ]);
+  const enemies = projectedLabels(view, opts.tile, opts.save, { textEmOf });
   if (opts.targetId) {
     const target = enemies.find((enemy) => enemy.id === opts.targetId);
     expect(
@@ -468,9 +505,9 @@ async function capture(
       `${opts.targetId} label box inside the viewport`,
     ).toBe(true);
   }
-  // The measured box is independent of the 0.62 estimate: it sizes the
-  // text with the browser's own font metrics, so a rendered box wider or
-  // taller than the estimate cannot hide behind the projection check.
+  // The measured box sizes the text with the browser's own font metrics
+  // and the padding the scene actually draws, so a rendered box wider or
+  // taller than the projection cannot hide behind these asserts.
   const ratio = await page.evaluate(() => window.devicePixelRatio);
   const drawable = enemies.filter((enemy) => enemy.text !== null);
   const metrics = await measureTexts(
@@ -483,7 +520,7 @@ async function capture(
   drawable.forEach((enemy, i) => {
     const fontPx = Math.max(1, Math.round(enemy.fontSizeCss! * ratio));
     // The same padding WorldScene passes Phaser, in device pixels.
-    const padX = Math.round(fontPx * 0.25);
+    const padX = Math.round(fontPx * labelPaddingEm(enemy.fontSizeCss!));
     const padY = Math.round(fontPx * 0.08);
     const scale = enemy.fontSizeCss! / fontPx;
     const width = (metrics[i]!.w + 2 * padX) * scale;
@@ -755,6 +792,38 @@ test.describe('fight labels on the map', () => {
       save: wideSave,
       targetId: guardian.id,
     });
+
+    // Acceptance 3: the plan's headline hero (HP 139, ATK 37, DEF 35)
+    // reads `! 122` on the Core Guardian, at every window.
+    const HEADLINE_READING = { text: '! 122', tone: 'risky' } as const;
+    expect(labelOf(GUARDIAN_HEADLINE, guardian)).toEqual(HEADLINE_READING);
+    for (const view of [
+      { width: 1440, height: 900 },
+      { width: 683, height: 325 },
+      { width: 400, height: 844 },
+    ]) {
+      await page.setViewportSize(view);
+      const headSave: GameState = {
+        ...initial,
+        mapId: 'floor5',
+        tile: { x: guardian.tile.x - 1, y: guardian.tile.y },
+        player: GUARDIAN_HEADLINE,
+      };
+      await seedSave(page, headSave);
+      const entry = await capture(page, testInfo, entries, {
+        name: `guardian-headline-122-${view.width}x${view.height}.png`,
+        hero: GUARDIAN_HEADLINE,
+        mapId: 'floor5',
+        tile: headSave.tile,
+        save: headSave,
+        targetId: guardian.id,
+        note: 'acceptance 3: the Core Guardian reads `! 122` (risky) for HP 139 / ATK 37 / DEF 35',
+      });
+      const indexed = entry.enemies.find((enemy) => enemy.id === guardian.id);
+      expect(indexed, 'guardian indexed on the shot').toBeTruthy();
+      indexed!.text = HEADLINE_READING.text;
+      indexed!.tone = HEADLINE_READING.tone;
+    }
 
     // --- The plan's Floor 3 mockup parity: one seed per window ---------
 
