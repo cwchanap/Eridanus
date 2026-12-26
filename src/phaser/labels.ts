@@ -26,7 +26,7 @@ const MIN_LABEL_CSS = 11;
 // enough to leave the sprite under it visible.
 const LABEL_TILE_FRACTION = 0.17;
 // The label's box: about 0.62 em per character (Cinzel digits and the
-// `! ` prefix), the width estimate `labelFontSize` falls back to when the
+// `! ` prefix), the width estimate `fitLabel` falls back to when the
 // caller does not measure the text.
 export const ESTIMATED_EM_PER_CHAR = 0.62;
 const PAD_EM = 0.25;
@@ -35,6 +35,10 @@ const PAD_EM = 0.25;
 const TIGHT_PAD_EM = 0.1;
 // The margin kept clear of the tile's edge on each side, in CSS px.
 const EDGE_CSS = 1;
+// The drawn box's height in em: Cinzel's ~1.3 em ascent+descent plus the
+// 0.16 em the scene pads above and below, with rounding slack — the
+// height bound keeps even a one-character label inside its tile.
+export const LABEL_HEIGHT_EM = 1.5;
 
 // What the label says: the forecast's expected loss, with `!` when losing
 // is a real chance (the same check the prompt's warning uses, so they
@@ -46,32 +50,55 @@ export function fightLabel(preview: CombatPreview): FightLabel {
   return { text: `${preview.hpLoss}`, tone: 'safe' };
 }
 
-// The label's side padding in em, for the size it will be drawn at:
-// normal until the size dips below the floor, tight while it shrinks.
-// WorldScene draws the same, so the drawn box keeps the fit.
-export function labelPaddingEm(fontSizeCss: number): number {
-  return fontSizeCss < MIN_LABEL_CSS ? TIGHT_PAD_EM : PAD_EM;
-}
-
-// The label's font size in CSS px: a share of the tile on screen, capped
-// at the largest size whose box (plus its padding and the edge margins)
-// stays inside the tile — so it scales with the map but shrinks where a
-// tile is too narrow, as on 683×325. `textEm` is the text's own width in
-// em; the default estimates it from the character count, and WorldScene
-// passes the width the browser measures.
-export function labelFontSize(
+// The size a label fits its tile at, with the padding it was fitted
+// with — the scene draws both, so the box it draws is the box that was
+// sized. The size never exceeds the tile's share, its width (text plus
+// side padding) or its height (`LABEL_HEIGHT_EM`) within the edge
+// margins, so it scales with the map but shrinks where a tile is too
+// small, as on 683×325. `textEm` is the text's own width in em; the
+// default estimates it from the character count, and WorldScene passes
+// the width the browser measures.
+export function fitLabel(
   text: string,
   zoom: number,
   pixelRatio: number,
   textEm: number = ESTIMATED_EM_PER_CHAR * text.length,
-): number {
+): { fontSize: number; paddingEm: number } {
   const tileCss = (TILE_SIZE * zoom) / pixelRatio;
   const share = Math.max(MIN_LABEL_CSS, tileCss * LABEL_TILE_FRACTION);
+  const safe = tileCss - 2 * EDGE_CSS;
   const fitWith = (paddingEm: number) =>
-    (tileCss - 2 * EDGE_CSS) / (textEm + 2 * paddingEm);
-  const size = Math.min(share, fitWith(PAD_EM));
-  // Shrinking below the floor anyway, so retry with the tight padding the
-  // label will then be drawn with.
-  if (size >= MIN_LABEL_CSS) return size;
-  return Math.min(share, fitWith(labelPaddingEm(size)));
+    Math.min(share, safe / (textEm + 2 * paddingEm), safe / LABEL_HEIGHT_EM);
+  const size = fitWith(PAD_EM);
+  // Shrinking below the floor anyway, so retry with the tight padding and
+  // return that pairing, not a size refitted with the other padding.
+  if (size >= MIN_LABEL_CSS) return { fontSize: size, paddingEm: PAD_EM };
+  return { fontSize: fitWith(TIGHT_PAD_EM), paddingEm: TIGHT_PAD_EM };
+}
+
+// What the scene draws for a label: `fitLabel` on its text, and — when
+// that fit cannot reach the floor size and the text carries a space —
+// the compact form (the space dropped: `! 388` → `!388`) when it fits
+// larger. `fightLabel` still produces the normal text; the compact form
+// is only ever a drawing-time decision.
+export function fitFightLabel(
+  label: FightLabel,
+  zoom: number,
+  pixelRatio: number,
+  textEm: (text: string) => number,
+): {
+  text: string;
+  tone: FightLabel['tone'];
+  fontSize: number;
+  paddingEm: number;
+} {
+  const fitted = fitLabel(label.text, zoom, pixelRatio, textEm(label.text));
+  const drawn = { text: label.text, tone: label.tone, ...fitted };
+  if (fitted.fontSize >= MIN_LABEL_CSS || !label.text.includes(' '))
+    return drawn;
+  const compact = label.text.replace(' ', '');
+  const alternative = fitLabel(compact, zoom, pixelRatio, textEm(compact));
+  return alternative.fontSize > fitted.fontSize
+    ? { text: compact, tone: label.tone, ...alternative }
+    : drawn;
 }

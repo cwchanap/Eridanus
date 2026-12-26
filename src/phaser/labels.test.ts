@@ -4,7 +4,13 @@ import { findEntityById } from '../game/content';
 import type { PlayerStats } from '../game/types';
 import { TILE_SIZE } from './assets';
 import { followZoom, hudTop, logStrip, type Size } from './camera';
-import { fightLabel, labelFontSize, labelPaddingEm } from './labels';
+import {
+  ESTIMATED_EM_PER_CHAR,
+  LABEL_HEIGHT_EM,
+  fightLabel,
+  fitFightLabel,
+  fitLabel,
+} from './labels';
 
 // The hero the deep floors are priced for. Against the Core Guardian the
 // spec pins `! 122` on the map and "38% chance to lose" in the prompt.
@@ -44,14 +50,21 @@ function tileCssAt(view: Size, ratio: number): number {
   return (TILE_SIZE * zoomAt(view, ratio)) / ratio;
 }
 
-// The label's box: 0.62 em per character plus the padding that size is
-// drawn with (tight once it dips below the 11 px floor).
-const boxOf = (text: string, size = 11): number =>
-  0.62 * text.length + 2 * labelPaddingEm(size);
-
-// Measured with the page's own canvas (`bold 100px Cinzel, serif`; Cinzel
-// is not shipped, so the system serif answers), em per whole label.
-const MEASURED_EM = { '✕': 0.84, '! 56': 1.583, '! 388': 2.083 } as const;
+// The shipped Cinzel face's label widths in em (the `bold 100px` probe
+// WorldScene itself measures with), as pinned by the review ruling off
+// the labels index the last full e2e run recorded (`labels-*.json`'s
+// `measuredRect`/`fontSizeCss`): `! 388` ≈ 2.28, `! 56` ≈ 1.70, a
+// two-digit `12` ≈ 1.01, `✕` ≈ 0.8 — and the compact `!388` (the space
+// dropped) ≈ 2.03.
+const MEASURED_EM: Record<string, number> = {
+  '✕': 0.8,
+  '12': 1.01,
+  '! 56': 1.7,
+  '! 388': 2.28,
+  '!388': 2.03,
+};
+const emOf = (text: string): number =>
+  MEASURED_EM[text] ?? ESTIMATED_EM_PER_CHAR * text.length;
 
 describe('fightLabel', () => {
   it('shows ✕ for a fight the hero cannot hurt', () => {
@@ -102,34 +115,72 @@ describe('fightLabel', () => {
   });
 });
 
-describe('labelFontSize', () => {
+describe('fitLabel', () => {
   it('sizes in CSS px, whatever the device pixel ratio', () => {
     for (const text of ['✕', '! 388']) {
       const sizes = [1, 1.1, 2].map((ratio) =>
-        labelFontSize(text, zoomAt(DESKTOP, ratio), ratio),
+        fitLabel(text, zoomAt(DESKTOP, ratio), ratio),
       );
-      for (const size of sizes) {
-        expect(size).toBeCloseTo(sizes[0]!, 10);
+      for (const { fontSize: size } of sizes) {
+        expect(size).toBeCloseTo(sizes[0]!.fontSize, 10);
         expect(size).toBeGreaterThanOrEqual(11);
       }
-      expect(sizes[0]).toBeCloseTo(16.32, 10);
+      expect(sizes[0]!.fontSize).toBeCloseTo(16.32, 10);
     }
   });
 
   it('stays legible on a phone and keeps its box inside the tile', () => {
     const tileCss = tileCssAt(PHONE, 2);
-    const size = labelFontSize('! 388', zoomAt(PHONE, 2), 2);
+    const { fontSize: size, paddingEm } = fitLabel(
+      '! 388',
+      zoomAt(PHONE, 2),
+      2,
+    );
     expect(size).toBe(11);
-    expect(size * boxOf('! 388')).toBeLessThanOrEqual(tileCss - 2);
+    expect(size * (emOf('! 388') + 2 * paddingEm)).toBeLessThanOrEqual(
+      tileCss - 2 + 1e-9,
+    );
   });
 
   it('shrinks to fit the 16 px tile of 683×325', () => {
     const tileCss = tileCssAt(SHORT, 1);
-    const size = labelFontSize('! 388', zoomAt(SHORT, 1), 1);
+    const { fontSize: size, paddingEm } = fitLabel(
+      '! 388',
+      zoomAt(SHORT, 1),
+      1,
+      MEASURED_EM['! 388'],
+    );
     expect(size).toBeLessThan(11);
-    expect(size * boxOf('! 388', size)).toBeLessThanOrEqual(tileCss - 2 + 1e-9);
-    // The short mark still fits, so it keeps the floor size.
-    expect(labelFontSize('✕', zoomAt(SHORT, 1), 1)).toBe(11);
+    expect(size * (MEASURED_EM['! 388'] + 2 * paddingEm)).toBeLessThanOrEqual(
+      tileCss - 2 + 1e-9,
+    );
+    // The short mark once kept the floor size; the height bound now caps
+    // it, so even one character's box stays inside the tile.
+    const cross = fitLabel('✕', zoomAt(SHORT, 1), 1, MEASURED_EM['✕']);
+    expect(cross.fontSize).toBeCloseTo((tileCss - 2) / LABEL_HEIGHT_EM, 10);
+    expect(cross.fontSize).toBeLessThan(11);
+  });
+
+  it('caps a two-digit label by width and height on the 16.14 px tile', () => {
+    const tileCss = tileCssAt(SHORT, 1);
+    const { fontSize, paddingEm } = fitLabel(
+      '12',
+      zoomAt(SHORT, 1),
+      1,
+      MEASURED_EM['12'],
+    );
+    expect(fontSize * (MEASURED_EM['12'] + 2 * paddingEm)).toBeLessThanOrEqual(
+      tileCss - 2 + 1e-9,
+    );
+    expect(fontSize * LABEL_HEIGHT_EM).toBeLessThanOrEqual(tileCss - 2 + 1e-9);
+  });
+
+  it('bounds a one-character label by height on the 12.57 px tile of 683×300', () => {
+    const view = { width: 683, height: 300 };
+    const tileCss = tileCssAt(view, 1);
+    const { fontSize } = fitLabel('1', zoomAt(view, 1), 1, 0.4);
+    expect(fontSize).toBeCloseTo((tileCss - 2) / LABEL_HEIGHT_EM, 10);
+    expect(fontSize).toBeLessThan(11);
   });
 
   it('never lets a label’s box leave its tile', () => {
@@ -140,12 +191,26 @@ describe('labelFontSize', () => {
         [SHORT, 1],
       ] as const) {
         const tileCss = tileCssAt(view, ratio);
-        const size = labelFontSize(text, zoomAt(view, ratio), ratio);
-        const box = size * boxOf(text, size);
-        expect(box).toBeLessThanOrEqual(tileCss - 2 + 1e-9);
-        // While the floor size fits the tile, the size never dips below it.
-        if (11 * boxOf(text) <= tileCss - 2 + 1e-9) {
-          expect(size).toBeGreaterThanOrEqual(11 - 1e-9);
+        const em = emOf(text);
+        const { fontSize, paddingEm } = fitLabel(
+          text,
+          zoomAt(view, ratio),
+          ratio,
+          em,
+        );
+        expect(fontSize * (em + 2 * paddingEm)).toBeLessThanOrEqual(
+          tileCss - 2 + 1e-9,
+        );
+        expect(fontSize * LABEL_HEIGHT_EM).toBeLessThanOrEqual(
+          tileCss - 2 + 1e-9,
+        );
+        // While the floor size fits the tile both ways, the size never
+        // dips below it.
+        if (
+          11 * (em + 0.5) <= tileCss - 2 + 1e-9 &&
+          11 * LABEL_HEIGHT_EM <= tileCss - 2 + 1e-9
+        ) {
+          expect(fontSize).toBeGreaterThanOrEqual(11 - 1e-9);
         }
       }
     }
@@ -153,24 +218,26 @@ describe('labelFontSize', () => {
 
   it('sizes ! 388 from its real width, far above the estimate', () => {
     const tileCss = tileCssAt(SHORT, 1);
-    const size = labelFontSize(
+    const { fontSize: size, paddingEm } = fitLabel(
       '! 388',
       zoomAt(SHORT, 1),
       1,
       MEASURED_EM['! 388'],
     );
     // The estimate capped this label at ~4 px — the cost was unreadable.
-    expect(size).toBeGreaterThan(labelFontSize('! 388', zoomAt(SHORT, 1), 1));
+    expect(size).toBeGreaterThan(
+      fitLabel('! 388', zoomAt(SHORT, 1), 1).fontSize,
+    );
     expect(size).toBeGreaterThanOrEqual(5);
     expect(size).toBeLessThanOrEqual(7);
-    expect(
-      size * (MEASURED_EM['! 388'] + 2 * labelPaddingEm(size)),
-    ).toBeLessThanOrEqual(tileCss - 2 + 1e-9);
+    expect(size * (MEASURED_EM['! 388'] + 2 * paddingEm)).toBeLessThanOrEqual(
+      tileCss - 2 + 1e-9,
+    );
   });
 
   it('gives ! 56 about seven to eight pixels on the same tile', () => {
     const tileCss = tileCssAt(SHORT, 1);
-    const size = labelFontSize(
+    const { fontSize: size, paddingEm } = fitLabel(
       '! 56',
       zoomAt(SHORT, 1),
       1,
@@ -178,33 +245,81 @@ describe('labelFontSize', () => {
     );
     expect(size).toBeGreaterThanOrEqual(7);
     expect(size).toBeLessThanOrEqual(8);
-    expect(
-      size * (MEASURED_EM['! 56'] + 2 * labelPaddingEm(size)),
-    ).toBeLessThanOrEqual(tileCss - 2 + 1e-9);
+    expect(size * (MEASURED_EM['! 56'] + 2 * paddingEm)).toBeLessThanOrEqual(
+      tileCss - 2 + 1e-9,
+    );
   });
 
-  it('keeps the normal padding, and the old size, while the label fits', () => {
-    const size = labelFontSize(
+  it('returns the normal padding while the label fits', () => {
+    const { fontSize: size, paddingEm } = fitLabel(
       '! 388',
       zoomAt(DESKTOP, 1),
       1,
       MEASURED_EM['! 388'],
     );
     expect(size).toBeCloseTo(16.32, 10);
-    expect(labelPaddingEm(size)).toBe(0.25);
+    expect(paddingEm).toBe(0.25);
   });
 
-  it('tightens the padding exactly while the size dips below the floor', () => {
-    const cases = [
-      ['! 388', MEASURED_EM['! 388'], SHORT, 1],
-      ['! 56', MEASURED_EM['! 56'], SHORT, 1],
-      ['✕', MEASURED_EM['✕'], SHORT, 1],
-      ['! 388', MEASURED_EM['! 388'], PHONE, 2],
-      ['! 388', MEASURED_EM['! 388'], DESKTOP, 1],
-    ] as const;
-    for (const [text, em, view, ratio] of cases) {
-      const size = labelFontSize(text, zoomAt(view, ratio), ratio, em);
-      expect(labelPaddingEm(size)).toBe(size < 11 ? 0.1 : 0.25);
+  it('keeps every fitted label inside its tile, at every width and size', () => {
+    // textEm 0.8…2.5 in 0.05 steps, tile 12…96 px in 0.5 steps: both the
+    // width and the height bound hold everywhere, and the size stays at
+    // the floor whenever an 11 px label fits the tile.
+    for (let e = 16; e <= 50; e++) {
+      const textEm = e * 0.05;
+      for (let t = 24; t <= 192; t++) {
+        const tileCss = t * 0.5;
+        const { fontSize, paddingEm } = fitLabel(
+          '7',
+          tileCss / TILE_SIZE,
+          1,
+          textEm,
+        );
+        expect(fontSize * (textEm + 2 * paddingEm)).toBeLessThanOrEqual(
+          tileCss - 2 + 1e-9,
+        );
+        expect(fontSize * LABEL_HEIGHT_EM).toBeLessThanOrEqual(
+          tileCss - 2 + 1e-9,
+        );
+        if (
+          11 * (textEm + 0.5) <= tileCss - 2 + 1e-9 &&
+          11 * LABEL_HEIGHT_EM <= tileCss - 2 + 1e-9
+        ) {
+          expect(fontSize).toBeGreaterThanOrEqual(11 - 1e-9);
+        }
+      }
     }
+  });
+});
+
+describe('fitFightLabel', () => {
+  it('draws ! 388 compact on the 16.14 px tile, with the space on a wide one', () => {
+    const compact = fitFightLabel(
+      { text: '! 388', tone: 'risky' },
+      zoomAt(SHORT, 1),
+      1,
+      emOf,
+    );
+    // The space is the first thing to go on the smallest tiles, and it
+    // only wins when it fits larger.
+    expect(compact.text).toBe('!388');
+    expect(compact.tone).toBe('risky');
+    const plain = fitLabel('! 388', zoomAt(SHORT, 1), 1, MEASURED_EM['! 388']);
+    expect(compact.fontSize).toBeGreaterThan(plain.fontSize);
+    expect(
+      compact.fontSize * (MEASURED_EM['!388'] + 2 * compact.paddingEm),
+    ).toBeLessThanOrEqual(tileCssAt(SHORT, 1) - 2 + 1e-9);
+    expect(compact.fontSize * LABEL_HEIGHT_EM).toBeLessThanOrEqual(
+      tileCssAt(SHORT, 1) - 2 + 1e-9,
+    );
+
+    const wide = fitFightLabel(
+      { text: '! 388', tone: 'risky' },
+      zoomAt(DESKTOP, 1),
+      1,
+      emOf,
+    );
+    expect(wide.text).toBe('! 388');
+    expect(wide.fontSize).toBeCloseTo(16.32, 10);
   });
 });
