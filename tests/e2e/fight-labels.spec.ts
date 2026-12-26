@@ -40,9 +40,9 @@ import {
 } from '../../src/phaser/camera';
 import {
   ESTIMATED_EM_PER_CHAR,
+  LABEL_HEIGHT_EM,
   fightLabel,
-  labelFontSize,
-  labelPaddingEm,
+  fitFightLabel,
   type FightLabel,
 } from '../../src/phaser/labels';
 import { routeMoves } from '../helpers/route';
@@ -184,6 +184,9 @@ type IndexedEnemy = {
   text: string | null;
   tone: string | null;
   fontSizeCss: number | null;
+  // The side padding the box was fitted with (read from `fitFightLabel`,
+  // never re-derived from the size): the scene draws the same padding.
+  paddingEm: number | null;
   tileRect: Rect;
   // The projected box from the same width that caps the font (the text's
   // measured width when `textEmOf` is given, the per-character estimate
@@ -375,6 +378,7 @@ function projectedLabels(
         text: null,
         tone: null,
         fontSizeCss: null,
+        paddingEm: null,
         tileRect,
         labelRect: null,
         visible: false,
@@ -383,11 +387,14 @@ function projectedLabels(
     }
     const label = labelOf(save.player, entity);
     const em = opts.textEmOf
-      ? opts.textEmOf(label.text)
-      : ESTIMATED_EM_PER_CHAR * label.text.length;
-    const font = labelFontSize(label.text, zoom, 1, em);
-    const width = font * (em + 2 * labelPaddingEm(font));
-    const height = font * 1.36;
+      ? opts.textEmOf
+      : (text: string) => ESTIMATED_EM_PER_CHAR * text.length;
+    // The scene draws `fitFightLabel`'s text at its size and padding, so
+    // the projection reads all three back from it.
+    const fitted = fitFightLabel(label, zoom, 1, em);
+    const font = fitted.fontSize;
+    const width = font * (em(fitted.text) + 2 * fitted.paddingEm);
+    const height = font * LABEL_HEIGHT_EM;
     // The text sits at the tile's foot, centred, origin (0.5, 1).
     const foot = toCss({
       x: (tile.x + 0.5) * TILE_SIZE,
@@ -416,9 +423,10 @@ function projectedLabels(
     visible.push({
       id: entity.id,
       sprite: resolveEntityAsset(entity, save) ?? '',
-      text: label.text,
-      tone: label.tone,
-      fontSizeCss: font,
+      text: fitted.text,
+      tone: fitted.tone,
+      fontSizeCss: fitted.fontSize,
+      paddingEm: fitted.paddingEm,
       tileRect,
       labelRect,
       visible: insideViewport(labelRect),
@@ -428,9 +436,11 @@ function projectedLabels(
 }
 
 // Measure each label's text with the browser's own font metrics, exactly
-// as WorldScene hands them to Phaser: the device-pixel font size, and
-// Phaser's own metrics probe (Text height = the `|MÉqgy` ascent + descent,
-// not the label string's ink) for the box height.
+// as Phaser sizes the Text: the device-pixel font size, and Phaser's own
+// metrics probe (Text height = the `|MÉqgy` ascent + descent, not the
+// label string's ink) for the box height. The width is ceiled because
+// Phaser ceils each line's width (GetTextSize.js), so the drawn box is
+// what gets asserted.
 async function measureTexts(
   page: Page,
   texts: { text: string; fontPx: number }[],
@@ -444,7 +454,7 @@ async function measureTexts(
       const m = ctx.measureText(text);
       const probe = ctx.measureText('|MÉqgy');
       return {
-        w: m.width,
+        w: Math.ceil(m.width),
         asc: probe.actualBoundingBoxAscent,
         desc: probe.actualBoundingBoxDescent,
       };
@@ -489,12 +499,18 @@ async function capture(
   await page.waitForTimeout(300);
   const view = page.viewportSize()!;
   // The labels' real width, measured with the same canvas probe WorldScene
-  // measures with, so the projection matches what is drawn.
+  // measures with, so the projection matches what is drawn. The compact
+  // form (the space dropped) is measured too: fitFightLabel asks for it
+  // on the smallest tiles, and the scene's own probe answers for any
+  // text, so the mirror must carry both readings.
   const textEmOf = await textEmProbe(page, [
     ...new Set(
       getActiveEntities(opts.save)
         .filter((entity): entity is EnemyEntity => entity.kind === 'enemy')
-        .map((entity) => labelOf(opts.save.player, entity).text),
+        .flatMap((entity) => {
+          const text = labelOf(opts.save.player, entity).text;
+          return text.includes(' ') ? [text, text.replace(' ', '')] : [text];
+        }),
     ),
   ]);
   const enemies = projectedLabels(view, opts.tile, opts.save, { textEmOf });
@@ -519,8 +535,9 @@ async function capture(
   );
   drawable.forEach((enemy, i) => {
     const fontPx = Math.max(1, Math.round(enemy.fontSizeCss! * ratio));
-    // The same padding WorldScene passes Phaser, in device pixels.
-    const padX = Math.round(fontPx * labelPaddingEm(enemy.fontSizeCss!));
+    // The padding the box was fitted with (the scene draws the same), in
+    // device pixels.
+    const padX = Math.round(fontPx * enemy.paddingEm!);
     const padY = Math.round(fontPx * 0.08);
     const scale = enemy.fontSizeCss! / fontPx;
     const width = (metrics[i]!.w + 2 * padX) * scale;
@@ -532,6 +549,16 @@ async function capture(
       height,
     };
     const what = `${enemy.id} measured "${enemy.text}" (${width.toFixed(1)}x${height.toFixed(1)} css px in a ${enemy.tileRect.width.toFixed(0)} px tile)`;
+    // The box's SIZE must sit inside the tile: ±0.1 px, tighter than the
+    // position edges below, so a slow leak cannot hide here.
+    expect(
+      measuredRect.width,
+      `${what}: measured width inside the tile`,
+    ).toBeLessThanOrEqual(enemy.tileRect.width + 0.1);
+    expect(
+      measuredRect.height,
+      `${what}: measured height inside the tile`,
+    ).toBeLessThanOrEqual(enemy.tileRect.height + 0.1);
     expect(
       measuredRect.x,
       `${what}: measured left edge`,
@@ -725,64 +752,128 @@ function findFloor3ParitySeed(view: Size): Tile {
 test.describe('fight labels on the map', () => {
   test.describe.configure({ mode: 'serial' });
 
-  test('every label stays inside its tile, at every sprite, and follows the hero', async ({
-    page,
-  }, testInfo) => {
-    // ~60 page loads at three window sizes, plus the fought-over seed and
-    // the walks between the purchase captures.
-    test.setTimeout(480_000);
-    // Pinned rolls for the story's fight, installed before any load.
-    await fixRolls(page, 0);
-    const entries: LabelIndexEntry[] = [];
-    // The fight flip, pinned as literals: floor1-den-mite-2 reads `10`
-    // (safe) before the fight on floor1-den-mite-1 and `✕` (refused)
-    // after it. The pure readings and the index entries for that enemy
-    // are held to these constants.
-    const FLIP = {
-      id: 'floor1-den-mite-2',
-      before: { text: '10', tone: 'safe' },
-      after: { text: '✕', tone: 'refused' },
-    } as const;
+  // The plan's headline reading, pinned once: acceptance 3 says the hero
+  // (HP 139, ATK 37, DEF 35) reads `! 122` on the Core Guardian at every
+  // window.
+  const HEADLINE_READING = { text: '! 122', tone: 'risky' } as const;
+  // The fight flip, pinned as literals: floor1-den-mite-2 reads `10`
+  // (safe) before the fight on floor1-den-mite-1 and `✕` (refused)
+  // after it. The pure readings and the index entries for that enemy
+  // are held to these constants.
+  const FLIP = {
+    id: 'floor1-den-mite-2',
+    before: { text: '10', tone: 'safe' },
+    after: { text: '✕', tone: 'refused' },
+  } as const;
 
-    // Every distinct enemy sprite, in all three label states, at both
-    // windows.
+  // The Core Guardian for the acceptance-3 capture, hero at its west.
+  const headSave = (player: PlayerStats): GameState => ({
+    ...initial,
+    mapId: 'floor5',
+    tile: { x: guardian.tile.x - 1, y: guardian.tile.y },
+    player,
+  });
+
+  // Writes one window's index file: every screenshot with its expected
+  // labels, next to the screenshots, one file per test.
+  function writeIndex(
+    testInfo: TestInfo,
+    name: string,
+    entries: LabelIndexEntry[],
+  ): void {
+    fs.writeFileSync(
+      testInfo.outputPath(`labels-${name}.json`),
+      JSON.stringify(entries, null, 2),
+    );
+  }
+
+  // The sprite sweep: every distinct enemy sprite, in all its hero
+  // variants, plus the acceptance-3 headline capture, at one window —
+  // one test per window, each with its own index, as the journey
+  // chapters are one test each.
+  async function sweep(
+    page: Page,
+    testInfo: TestInfo,
+    view: Size,
+  ): Promise<LabelIndexEntry[]> {
+    const entries: LabelIndexEntry[] = [];
     expect(SPRITE_SEEDS.length, 'one seed per distinct enemy sprite').toBe(10);
-    for (const view of [
-      { width: 1440, height: 900 },
-      { width: 400, height: 844 },
-    ]) {
-      await page.setViewportSize(view);
-      for (const seed of SPRITE_SEEDS) {
-        for (const variant of heroVariants(seed.enemy)) {
-          const save: GameState = {
-            ...initial,
-            mapId: seed.mapId,
-            tile: seed.tile,
-            player: variant.player,
-          };
-          await seedSave(page, save);
-          await capture(page, testInfo, entries, {
-            name: `${seed.enemy.id}-${variant.hero}-${view.width}x${view.height}.png`,
-            hero: variant.player,
-            mapId: seed.mapId,
-            tile: seed.tile,
-            save,
-            targetId: seed.enemy.id,
-            note: variant.note,
-          });
-        }
+    await page.setViewportSize(view);
+    for (const seed of SPRITE_SEEDS) {
+      for (const variant of heroVariants(seed.enemy)) {
+        const save: GameState = {
+          ...initial,
+          mapId: seed.mapId,
+          tile: seed.tile,
+          player: variant.player,
+        };
+        await seedSave(page, save);
+        await capture(page, testInfo, entries, {
+          name: `${seed.enemy.id}-${variant.hero}-${view.width}x${view.height}.png`,
+          hero: variant.player,
+          mapId: seed.mapId,
+          tile: seed.tile,
+          save,
+          targetId: seed.enemy.id,
+          note: variant.note,
+        });
       }
     }
+    // Acceptance 3 at this window.
+    const save = headSave(GUARDIAN_HEADLINE);
+    await seedSave(page, save);
+    const entry = await capture(page, testInfo, entries, {
+      name: `guardian-headline-122-${view.width}x${view.height}.png`,
+      hero: GUARDIAN_HEADLINE,
+      mapId: 'floor5',
+      tile: save.tile,
+      save,
+      targetId: guardian.id,
+      note: 'acceptance 3: the Core Guardian reads `! 122` (risky) for HP 139 / ATK 37 / DEF 35',
+    });
+    const indexed = entry.enemies.find((enemy) => enemy.id === guardian.id);
+    expect(indexed, 'guardian indexed on the shot').toBeTruthy();
+    indexed!.text = HEADLINE_READING.text;
+    indexed!.tone = HEADLINE_READING.tone;
+    return entries;
+  }
+
+  test('every label stays inside its tile, at every sprite (1440x900)', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    await fixRolls(page, 0);
+    writeIndex(
+      testInfo,
+      '1440x900',
+      await sweep(page, testInfo, { width: 1440, height: 900 }),
+    );
+  });
+
+  test('every label stays inside its tile, at every sprite (400x844)', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    await fixRolls(page, 0);
+    writeIndex(
+      testInfo,
+      '400x844',
+      await sweep(page, testInfo, { width: 400, height: 844 }),
+    );
+  });
+
+  test('the 16 px tiles of 683x325 keep the plan’s readings', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    await fixRolls(page, 0);
+    const entries: LabelIndexEntry[] = [];
+    await page.setViewportSize({ width: 683, height: 325 });
+    expect(labelOf(GUARDIAN_HEADLINE, guardian)).toEqual(HEADLINE_READING);
 
     // The plan's wide risky label at the smallest window: the Core
     // Guardian reads `! 388` on a 16 px tile.
-    await page.setViewportSize({ width: 683, height: 325 });
-    const wideSave: GameState = {
-      ...initial,
-      mapId: 'floor5',
-      tile: { x: guardian.tile.x - 1, y: guardian.tile.y },
-      player: GUARDIAN_LONG,
-    };
+    const wideSave = headSave(GUARDIAN_LONG);
     await seedSave(page, wideSave);
     await capture(page, testInfo, entries, {
       name: `guardian-wide-risky-683x325.png`,
@@ -793,40 +884,31 @@ test.describe('fight labels on the map', () => {
       targetId: guardian.id,
     });
 
-    // Acceptance 3: the plan's headline hero (HP 139, ATK 37, DEF 35)
-    // reads `! 122` on the Core Guardian, at every window.
-    const HEADLINE_READING = { text: '! 122', tone: 'risky' } as const;
-    expect(labelOf(GUARDIAN_HEADLINE, guardian)).toEqual(HEADLINE_READING);
-    for (const view of [
-      { width: 1440, height: 900 },
-      { width: 683, height: 325 },
-      { width: 400, height: 844 },
-    ]) {
-      await page.setViewportSize(view);
-      const headSave: GameState = {
-        ...initial,
-        mapId: 'floor5',
-        tile: { x: guardian.tile.x - 1, y: guardian.tile.y },
-        player: GUARDIAN_HEADLINE,
-      };
-      await seedSave(page, headSave);
-      const entry = await capture(page, testInfo, entries, {
-        name: `guardian-headline-122-${view.width}x${view.height}.png`,
-        hero: GUARDIAN_HEADLINE,
-        mapId: 'floor5',
-        tile: headSave.tile,
-        save: headSave,
-        targetId: guardian.id,
-        note: 'acceptance 3: the Core Guardian reads `! 122` (risky) for HP 139 / ATK 37 / DEF 35',
-      });
-      const indexed = entry.enemies.find((enemy) => enemy.id === guardian.id);
-      expect(indexed, 'guardian indexed on the shot').toBeTruthy();
-      indexed!.text = HEADLINE_READING.text;
-      indexed!.tone = HEADLINE_READING.tone;
-    }
+    // Acceptance 3 at the smallest window.
+    const save = headSave(GUARDIAN_HEADLINE);
+    await seedSave(page, save);
+    const entry = await capture(page, testInfo, entries, {
+      name: `guardian-headline-122-683x325.png`,
+      hero: GUARDIAN_HEADLINE,
+      mapId: 'floor5',
+      tile: save.tile,
+      save,
+      targetId: guardian.id,
+      note: 'acceptance 3: the Core Guardian reads `! 122` (risky) for HP 139 / ATK 37 / DEF 35',
+    });
+    const indexed = entry.enemies.find((enemy) => enemy.id === guardian.id);
+    expect(indexed, 'guardian indexed on the shot').toBeTruthy();
+    indexed!.text = HEADLINE_READING.text;
+    indexed!.tone = HEADLINE_READING.tone;
+    writeIndex(testInfo, '683x325', entries);
+  });
 
-    // --- The plan's Floor 3 mockup parity: one seed per window ---------
-
+  test('the plan’s Floor 3 mockup parity, one seed per window', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    await fixRolls(page, 0);
+    const entries: LabelIndexEntry[] = [];
     // The camera recentres on the hero and the zoom differs per window, so
     // no single tile need serve all three: each window searches its own
     // seed (the search fails loudly if a window loses every candidate) and
@@ -871,9 +953,16 @@ test.describe('fight labels on the map', () => {
         'the East Warden reads risky on screen',
       ).toBe(true);
     }
+    writeIndex(testInfo, 'parity', entries);
+  });
 
-    // --- The numbers follow the hero (Floor 1 west sentry: 7) -----------
-
+  test('the numbers follow the hero (Floor 1 west sentry: 7)', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    // Pinned rolls for the story's fight, installed before any load.
+    await fixRolls(page, 0);
+    const entries: LabelIndexEntry[] = [];
     await page.setViewportSize({ width: 1440, height: 900 });
     // (11,15) is one tile east of the sentry (10,15); (5,12) one north of
     // the west cache (5,13); (16,12) in front of the village armorer.
@@ -1066,11 +1155,6 @@ test.describe('fight labels on the map', () => {
     flipAfter!.text = FLIP.after.text;
     flipAfter!.tone = FLIP.after.tone;
 
-    // The index the reviewer reads: every screenshot with its expected
-    // labels, written once, next to the screenshots.
-    fs.writeFileSync(
-      testInfo.outputPath('labels.json'),
-      JSON.stringify(entries, null, 2),
-    );
+    writeIndex(testInfo, 'follow', entries);
   });
 });
