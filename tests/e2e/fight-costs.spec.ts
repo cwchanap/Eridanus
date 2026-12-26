@@ -229,9 +229,13 @@ for (const view of VIEWS) {
           'data-reason',
           'interaction-pending',
         );
-        // It is the message box's own card, and it sits below the prompt —
-        // never inside or above it.
-        await expect(note).toHaveClass(/message-blocked/);
+        // It is the message box's own card — matched by class token, not
+        // substring — and it sits below the prompt, never inside or above it.
+        await expect(
+          page.locator(
+            '.message-blocked[data-testid="blocked-reason"][data-reason="interaction-pending"]',
+          ),
+        ).toHaveCount(1);
         await expect(
           page.locator('.encounter-cost [data-testid="blocked-reason"]'),
         ).toHaveCount(0);
@@ -297,9 +301,13 @@ for (const view of VIEWS) {
           'data-reason',
           'interaction-pending',
         );
-        // It is the message box's own card, and it sits below the prompt —
-        // never inside or above it.
-        await expect(note).toHaveClass(/message-blocked/);
+        // It is the message box's own card — matched by class token, not
+        // substring — and it sits below the prompt, never inside or above it.
+        await expect(
+          page.locator(
+            '.message-blocked[data-testid="blocked-reason"][data-reason="interaction-pending"]',
+          ),
+        ).toHaveCount(1);
         await expect(
           page.locator('.encounter-cost [data-testid="blocked-reason"]'),
         ).toHaveCount(0);
