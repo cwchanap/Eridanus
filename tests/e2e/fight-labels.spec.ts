@@ -39,8 +39,6 @@ import {
   type Size,
 } from '../../src/phaser/camera';
 import {
-  ESTIMATED_EM_PER_CHAR,
-  LABEL_HEIGHT_EM,
   fightLabel,
   fitFightLabel,
   type FightLabel,
@@ -184,17 +182,15 @@ type IndexedEnemy = {
   // draws no labels then.
   text: string | null;
   tone: string | null;
-  // What `fitFightLabel` actually drew: `text` at normal sizes, the
-  // compact form (the space dropped) below 11 CSS px.
-  drawnText: string | null;
+  // The box metrics `fitFightLabel` fitted (CSS px): the scene draws the
+  // same box, padding, radius and font size from them.
   fontSizeCss: number | null;
-  // The side padding the box was fitted with (read from `fitFightLabel`,
-  // never re-derived from the size): the scene draws the same padding.
-  paddingEm: number | null;
+  padX: number | null;
+  padY: number | null;
+  radius: number | null;
   tileRect: Rect;
   // The projected box from the same width that caps the font (the text's
-  // measured width when `textEmOf` is given, the per-character estimate
-  // otherwise).
+  // measured width when `textEmOf` is given, a rough guess otherwise).
   labelRect: Rect | null;
   // Whether the label box lies wholly inside the viewport: a tile can
   // intersect the viewport while its label sits off-screen. Always false
@@ -337,7 +333,10 @@ const press = async (
 // own tile (±1 px). With `noLabels` (a fight playing) every on-screen
 // enemy is still listed, with no label expected. With `textEmOf` the box
 // uses each text's real width, what the scene itself sizes from; without
-// it, the estimate.
+// it, a rough guess (enough for the search-only callers, which only
+// decide where to stand — the captures always measure).
+const roughEm = (text: string): number => 0.62 * text.length;
+
 function projectedLabels(
   view: Size,
   heroTile: Tile,
@@ -381,9 +380,10 @@ function projectedLabels(
         sprite: resolveEntityAsset(entity, save) ?? '',
         text: null,
         tone: null,
-        drawnText: null,
         fontSizeCss: null,
-        paddingEm: null,
+        padX: null,
+        padY: null,
+        radius: null,
         tileRect,
         labelRect: null,
         visible: false,
@@ -391,16 +391,13 @@ function projectedLabels(
       continue;
     }
     const label = labelOf(save.player, entity);
-    const em = opts.textEmOf
-      ? opts.textEmOf
-      : (text: string) => ESTIMATED_EM_PER_CHAR * text.length;
-    // The scene draws `fitFightLabel`'s text at its size and padding, so
-    // the projection reads those back from it; `drawnText` holds what it
-    // drew beside the pure label kept in `text`/`tone`.
+    const em = opts.textEmOf ?? roughEm;
+    // The scene draws `fitFightLabel`'s text at its fitted box, so the
+    // projection reads the metrics back from it.
     const fitted = fitFightLabel(label, zoom, 1, em);
     const font = fitted.fontSize;
-    const width = font * (em(fitted.text) + 2 * fitted.paddingEm);
-    const height = font * LABEL_HEIGHT_EM;
+    const width = font * em(fitted.text) + 2 * fitted.padX;
+    const height = font + 2 * fitted.padY;
     // The text sits at the tile's foot, centred, origin (0.5, 1).
     const foot = toCss({
       x: (tile.x + 0.5) * TILE_SIZE,
@@ -431,9 +428,10 @@ function projectedLabels(
       sprite: resolveEntityAsset(entity, save) ?? '',
       text: label.text,
       tone: label.tone,
-      drawnText: fitted.text,
       fontSizeCss: fitted.fontSize,
-      paddingEm: fitted.paddingEm,
+      padX: fitted.padX,
+      padY: fitted.padY,
+      radius: fitted.radius,
       tileRect,
       labelRect,
       visible: insideViewport(labelRect),
@@ -442,35 +440,27 @@ function projectedLabels(
   return visible;
 }
 
-// Measure each label's text with the browser's own font metrics, exactly
-// as Phaser sizes the Text: the device-pixel font size, and Phaser's own
-// metrics probe (Text height = the `|MÉqgy` ascent + descent, not the
-// label string's ink) for the box height. The width is ceiled because
-// Phaser ceils each line's width (GetTextSize.js), so the drawn box is
-// what gets asserted.
+// Measure each label's text with the browser's own font metrics at the
+// size the scene creates the Text at (device px), so the box the scene
+// derives from the same reading must fit the tile. The family string is
+// WorldScene's LABEL_FONT_FAMILY.
 async function measureTexts(
   page: Page,
   texts: { text: string; fontPx: number }[],
-): Promise<{ w: number; asc: number; desc: number }[]> {
+): Promise<{ w: number }[]> {
   return page.evaluate(async (inputs) => {
     await document.fonts.ready;
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d')!;
+    const ctx = document.createElement('canvas').getContext('2d')!;
     return inputs.map(({ text, fontPx }) => {
-      ctx.font = `bold ${fontPx}px Cinzel, serif`;
-      const m = ctx.measureText(text);
-      const probe = ctx.measureText('|MÉqgy');
-      return {
-        w: Math.ceil(m.width),
-        asc: probe.actualBoundingBoxAscent,
-        desc: probe.actualBoundingBoxDescent,
-      };
+      ctx.font = `bold ${fontPx}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+      return { w: ctx.measureText(text).width };
     });
   }, texts);
 }
 
 // The width of each text in em, measured with the same canvas probe
-// WorldScene measures labels with (`bold 100px Cinzel, serif`).
+// WorldScene measures labels with (`bold 100px system-ui, -apple-system,
+// "Segoe UI", sans-serif`).
 async function textEmProbe(
   page: Page,
   texts: string[],
@@ -478,14 +468,14 @@ async function textEmProbe(
   const pairs = await page.evaluate(async (labels) => {
     await document.fonts.ready;
     const ctx = document.createElement('canvas').getContext('2d')!;
-    ctx.font = 'bold 100px Cinzel, serif';
+    ctx.font = 'bold 100px system-ui, -apple-system, "Segoe UI", sans-serif';
     return labels.map((text): [string, number] => [
       text,
       ctx.measureText(text).width / 100,
     ]);
   }, texts);
   const ems = new Map(pairs);
-  return (text) => ems.get(text) ?? ESTIMATED_EM_PER_CHAR * text.length;
+  return (text) => ems.get(text) ?? roughEm(text);
 }
 
 async function capture(
@@ -506,18 +496,12 @@ async function capture(
   await page.waitForTimeout(300);
   const view = page.viewportSize()!;
   // The labels' real width, measured with the same canvas probe WorldScene
-  // measures with, so the projection matches what is drawn. The compact
-  // form (the space dropped) is measured too: fitFightLabel asks for it
-  // on the smallest tiles, and the scene's own probe answers for any
-  // text, so the mirror must carry both readings.
+  // measures with, so the projection matches what is drawn.
   const textEmOf = await textEmProbe(page, [
     ...new Set(
       getActiveEntities(opts.save)
         .filter((entity): entity is EnemyEntity => entity.kind === 'enemy')
-        .flatMap((entity) => {
-          const text = labelOf(opts.save.player, entity).text;
-          return text.includes(' ') ? [text, text.replace(' ', '')] : [text];
-        }),
+        .map((entity) => labelOf(opts.save.player, entity).text),
     ),
   ]);
   const enemies = projectedLabels(view, opts.tile, opts.save, { textEmOf });
@@ -529,35 +513,34 @@ async function capture(
     ).toBe(true);
   }
   // The measured box sizes the text with the browser's own font metrics
-  // and the padding the scene actually draws, so a rendered box wider or
-  // taller than the projection cannot hide behind these asserts.
+  // and the box metrics the scene actually draws, so a rendered box wider
+  // or taller than the projection cannot hide behind these asserts.
   const ratio = await page.evaluate(() => window.devicePixelRatio);
-  // The drawn text is what the box shows, so the measured box sizes that
-  // (the compact form at the smallest tiles).
-  const drawable = enemies.filter((enemy) => enemy.drawnText !== null);
+  // The label's text is what the box shows, so the measured box sizes it.
+  const drawable = enemies.filter((enemy) => enemy.text !== null);
   const metrics = await measureTexts(
     page,
     drawable.map((enemy) => ({
-      text: enemy.drawnText!,
+      text: enemy.text!,
       fontPx: Math.max(1, Math.round(enemy.fontSizeCss! * ratio)),
     })),
   );
   drawable.forEach((enemy, i) => {
+    // The text's measured width at the device-pixel size, read back at
+    // the label's CSS size, inside the box paddings the scene draws (all
+    // CSS px straight from `fitFightLabel`); the box's height is the
+    // font size plus the paddings, and its corners round by `radius`.
     const fontPx = Math.max(1, Math.round(enemy.fontSizeCss! * ratio));
-    // The padding the box was fitted with (the scene draws the same), in
-    // device pixels.
-    const padX = Math.round(fontPx * enemy.paddingEm!);
-    const padY = Math.round(fontPx * 0.08);
-    const scale = enemy.fontSizeCss! / fontPx;
-    const width = (metrics[i]!.w + 2 * padX) * scale;
-    const height = (metrics[i]!.asc + metrics[i]!.desc + 2 * padY) * scale;
+    const width =
+      (metrics[i]!.w / fontPx) * enemy.fontSizeCss! + 2 * enemy.padX!;
+    const height = enemy.fontSizeCss! + 2 * enemy.padY!;
     const measuredRect = {
       x: enemy.tileRect.x + enemy.tileRect.width / 2 - width / 2,
       y: enemy.tileRect.y + enemy.tileRect.height - height,
       width,
       height,
     };
-    const what = `${enemy.id} measured "${enemy.drawnText}" (${width.toFixed(1)}x${height.toFixed(1)} css px in a ${enemy.tileRect.width.toFixed(0)} px tile)`;
+    const what = `${enemy.id} measured "${enemy.text}" (${width.toFixed(1)}x${height.toFixed(1)} css px in a ${enemy.tileRect.width.toFixed(0)} px tile)`;
     // The box's SIZE must sit inside the tile: ±0.1 px, tighter than the
     // position edges below, so a slow leak cannot hide here.
     expect(
