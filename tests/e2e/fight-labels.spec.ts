@@ -185,6 +185,10 @@ type IndexedEnemy = {
   tileRect: Rect;
   // The projected box from the same width estimate that caps the font.
   labelRect: Rect | null;
+  // Whether the label box lies wholly inside the viewport: a tile can
+  // intersect the viewport while its label sits off-screen. Always false
+  // while a fight plays (no label is drawn then).
+  visible: boolean;
   // The box measured with the browser's own font metrics.
   measuredRect?: Rect | null;
 };
@@ -332,6 +336,13 @@ function projectedLabels(
   } satisfies Point);
   const toCss = (world: Point) => toScreen(view, centre, zoom, world);
   const side = TILE_SIZE * zoom;
+  // The tile-rect check only gates which enemies get projected; whether
+  // the label itself is on screen is decided by its whole box.
+  const insideViewport = (rect: Rect): boolean =>
+    rect.x >= 0 &&
+    rect.y >= 0 &&
+    rect.x + rect.width <= view.width &&
+    rect.y + rect.height <= view.height;
   const visible: IndexedEnemy[] = [];
   for (const entity of getActiveEntities(save)) {
     if (entity.kind !== 'enemy') continue;
@@ -356,6 +367,7 @@ function projectedLabels(
         fontSizeCss: null,
         tileRect,
         labelRect: null,
+        visible: false,
       });
       continue;
     }
@@ -396,6 +408,7 @@ function projectedLabels(
       fontSizeCss: font,
       tileRect,
       labelRect,
+      visible: insideViewport(labelRect),
     });
   }
   return visible;
@@ -444,11 +457,13 @@ async function capture(
   await page.waitForTimeout(300);
   const view = page.viewportSize()!;
   const enemies = projectedLabels(view, opts.tile, opts.save);
-  if (opts.targetId)
+  if (opts.targetId) {
+    const target = enemies.find((enemy) => enemy.id === opts.targetId);
     expect(
-      enemies.some((enemy) => enemy.id === opts.targetId),
-      `${opts.targetId} on screen`,
+      target?.visible,
+      `${opts.targetId} label box inside the viewport`,
     ).toBe(true);
+  }
   // The measured box is independent of the 0.62 estimate: it sizes the
   // text with the browser's own font metrics, so a rendered box wider or
   // taller than the estimate cannot hide behind the projection check.
@@ -532,6 +547,15 @@ async function walkLive(
   return session.game;
 }
 
+// The HP the HUD shows right now: each data-stat element's text is exactly
+// `HP n` in English (the status panel's contract with the e2e journeys).
+async function displayedHp(page: Page): Promise<number> {
+  const text = (await page.locator('[data-stat="hp"]').innerText()).trim();
+  const match = /^HP (\d+)$/.exec(text);
+  if (!match) throw new Error(`unexpected HP readout "${text}"`);
+  return Number(match[1]);
+}
+
 // The exact HP a fight costs when every blow lands (the rolls the page's
 // fixRolls pins), or null if the hero would not win it.
 function fixedRollCost(player: PlayerStats, foe: EnemyEntity): number | null {
@@ -613,7 +637,8 @@ function findFightFlip(): {
             ) > 3
           )
             return false;
-          if (!inFreeBand(enemy.tileRect, view)) return false;
+          if (!enemy.visible || !enemy.labelRect) return false;
+          if (!inFreeBand(enemy.labelRect, view)) return false;
           return (
             JSON.stringify(labelOf(pre, other)) !==
             JSON.stringify(labelOf(post, other))
@@ -638,34 +663,30 @@ function findFightFlip(): {
   throw new Error('no fight flips an on-screen label on floors 1–2');
 }
 
-// A Floor 3 tile the plan's hero can stand on with the East Warden and at
-// least one refused enemy on screen at every capture window.
-function findFloor3ParitySeed(): Tile {
+// A Floor 3 tile the plan's hero can stand on with the East Warden's and
+// a refused enemy's LABEL BOX wholly inside `view`. The camera recentres
+// on the hero and the zoom differs per window, so each window searches
+// for its own tile; a tile that merely intersects the viewport can leave
+// a label off-screen, so the box decides, not the tile.
+function findFloor3ParitySeed(view: Size): Tile {
   const state: GameState = { ...initial, mapId: 'floor3', player: PLAN_FLOOR3 };
-  const views: Size[] = [
-    { width: 1440, height: 900 },
-    { width: 683, height: 325 },
-    { width: 400, height: 844 },
-  ];
   for (let y = 0; y < MAPS.floor3.layout.length; y++) {
     for (let x = 0; x < MAPS.floor3.layout[y]!.length; x++) {
       const tile = { x, y };
       if (!isLayoutFloor('floor3', tile)) continue;
       if (isTileBlockedByEntity(state, tile)) continue;
+      const enemies = projectedLabels(view, tile, state);
       if (
-        views.every((view) => {
-          const enemies = projectedLabels(view, tile, state);
-          return (
-            enemies.some((enemy) => enemy.id === 'floor3-east-warden') &&
-            enemies.some((enemy) => enemy.tone === 'refused')
-          );
-        })
+        enemies.some(
+          (enemy) => enemy.id === 'floor3-east-warden' && enemy.visible,
+        ) &&
+        enemies.some((enemy) => enemy.tone === 'refused' && enemy.visible)
       )
         return tile;
     }
   }
   throw new Error(
-    'no Floor 3 tile shows the East Warden and a refused enemy at every window',
+    `no Floor 3 tile shows the East Warden and a refused enemy at ${view.width}x${view.height}`,
   );
 }
 
@@ -731,24 +752,27 @@ test.describe('fight labels on the map', () => {
       targetId: guardian.id,
     });
 
-    // --- The plan's Floor 3 mockup parity: one seed, three windows ------
+    // --- The plan's Floor 3 mockup parity: one seed per window ---------
 
-    await page.setViewportSize({ width: 1440, height: 900 });
-    const parityTile = findFloor3ParitySeed();
-    const paritySave: GameState = {
-      ...initial,
-      mapId: 'floor3',
-      tile: parityTile,
-      player: PLAN_FLOOR3,
-    };
-    await seedSave(page, paritySave);
+    // The camera recentres on the hero and the zoom differs per window, so
+    // no single tile need serve all three: each window searches its own
+    // seed (the search fails loudly if a window loses every candidate) and
+    // the capture asserts the East Warden's and a refused enemy's label
+    // boxes sit wholly inside that window's viewport.
     for (const view of [
       { width: 1440, height: 900 },
       { width: 683, height: 325 },
       { width: 400, height: 844 },
     ]) {
-      // Live resizes of the same scene: refresh() redraws on resize.
       await page.setViewportSize(view);
+      const parityTile = findFloor3ParitySeed(view);
+      const paritySave: GameState = {
+        ...initial,
+        mapId: 'floor3',
+        tile: parityTile,
+        player: PLAN_FLOOR3,
+      };
+      await seedSave(page, paritySave);
       const entry = await capture(page, testInfo, entries, {
         name: `floor3-parity-${view.width}x${view.height}.png`,
         hero: PLAN_FLOOR3,
@@ -759,13 +783,17 @@ test.describe('fight labels on the map', () => {
         note: 'plan Floor 3 hero: `! 56` in red on the East Warden, `✕` on the refused enemies',
       });
       expect(
-        entry.enemies.some((enemy) => enemy.tone === 'refused'),
-        'a refused enemy on screen',
+        entry.enemies.some(
+          (enemy) => enemy.tone === 'refused' && enemy.visible,
+        ),
+        'a refused enemy label on screen',
       ).toBe(true);
       expect(
         entry.enemies.some(
           (enemy) =>
-            enemy.id === 'floor3-east-warden' && enemy.tone === 'risky',
+            enemy.id === 'floor3-east-warden' &&
+            enemy.tone === 'risky' &&
+            enemy.visible,
         ),
         'the East Warden reads risky on screen',
       ).toBe(true);
@@ -865,10 +893,17 @@ test.describe('fight labels on the map', () => {
     // Fight: HP only, so a surviving enemy on screen flips once the hero's
     // HP drops. The fought enemy and the flipping one are found over the
     // real content, with rolls pinned so the page replays the exact cost.
+    // The pair is pinned as literals: whatever the search finds must be
+    // this one, so a retune that moves the flip fails loudly here instead
+    // of silently re-finding another.
     const fight = findFightFlip();
     const flipEnemy = findEntityById(fight.flipId);
     if (flipEnemy?.kind !== 'enemy') throw new Error('flip enemy missing');
-    expect(fight.flipPre).not.toEqual(fight.flipPost);
+    expect(fight.mapId).toBe('floor1');
+    expect(fight.foe.id).toBe('floor1-den-mite-1');
+    expect(fight.flipId).toBe('floor1-den-mite-2');
+    expect(fight.flipPre).toEqual({ text: '10', tone: 'safe' });
+    expect(fight.flipPost).toEqual({ text: '✕', tone: 'refused' });
     const fightSave: GameState = {
       ...initial,
       mapId: fight.mapId,
@@ -876,22 +911,33 @@ test.describe('fight labels on the map', () => {
       player: fight.pre,
     };
     await seedSave(page, fightSave);
-    expect(labelOf(fight.pre, flipEnemy)).toEqual(fight.flipPre);
+    expect(labelOf(fight.pre, flipEnemy)).toEqual({
+      text: '10',
+      tone: 'safe',
+    });
     const flipOnScreen = projectedLabels(
       { width: 1440, height: 900 },
       fight.seed,
       fightSave,
     ).find((enemy) => enemy.id === fight.flipId);
-    expect(flipOnScreen, 'flip enemy on screen before the fight').toBeTruthy();
-    await capture(page, testInfo, entries, {
+    expect(
+      flipOnScreen?.visible,
+      'flip enemy label inside the viewport before the fight',
+    ).toBe(true);
+    const beforeFight = await capture(page, testInfo, entries, {
       name: 'follow-4-before-fight.png',
       hero: fight.pre,
       mapId: fight.mapId,
       tile: fight.seed,
       save: fightSave,
       targetId: fight.flipId,
-      note: `${fight.flipId} reads ${fight.flipPre.text} (${fight.flipPre.tone}) before the fight on ${fight.foe.id}`,
+      note: 'floor1-den-mite-2 reads 10 (safe) before the fight on floor1-den-mite-1',
     });
+    const flipBefore = beforeFight.enemies.find(
+      (enemy) => enemy.id === 'floor1-den-mite-2',
+    );
+    expect(flipBefore?.text, 'indexed pre-fight label').toBe('10');
+    expect(flipBefore?.tone, 'indexed pre-fight tone').toBe('safe');
 
     await press(page, KEYS[fight.bump]);
     await expect(page.getByTestId('combat-prompt')).toBeVisible();
@@ -900,12 +946,16 @@ test.describe('fight labels on the map', () => {
     await expect(battle).toBeVisible();
     // Mid-replay the scene still shows the pre-fight map, so the same
     // projection lists every on-screen enemy — with no label expected.
+    // The HUD ticks the hero's HP as the blows land, so read what it
+    // shows at screenshot time (a fight changes no other stat) and shoot
+    // before any key press can redraw the scene.
+    const midHp = await displayedHp(page);
     const midFight = testInfo.outputPath('follow-5-mid-fight.png');
     await page.screenshot({ path: midFight });
     entries.push({
       screenshot: path.basename(midFight),
       window: '1440x900',
-      hero: fight.pre,
+      hero: { ...fight.pre, hp: midHp },
       mapId: fight.mapId,
       tile: fight.seed,
       enemies: projectedLabels(
@@ -914,28 +964,38 @@ test.describe('fight labels on the map', () => {
         fightSave,
         { noLabels: true },
       ),
-      note: `no labels while the fight plays; ${fight.flipId} at its listed tile is where a label would return`,
+      note: `no labels while the fight plays; the HUD showed HP ${midHp} at the shot; floor1-den-mite-2 at its listed tile is where a label would return`,
     });
     await expect(battle).toBeHidden();
     await expect(page.getByTestId('effect')).toHaveAttribute(
       'data-effect',
       'enemyDefeated',
     );
-    await page.keyboard.press('Escape');
+    // The replay has ended: the shot of the restored labels happens now,
+    // before any key press can trigger another redraw, with only passive
+    // reads between the battle's end and the screenshot.
     const afterFight = (await savedGame(page)) as GameState;
     expect(afterFight.player.hp).toBe(1);
     expect(afterFight.defeatedEnemyIds).toContain(fight.foe.id);
     expect(afterFight.tile).toEqual(fight.seed);
-    expect(labelOf(afterFight.player, flipEnemy)).toEqual(fight.flipPost);
-    await capture(page, testInfo, entries, {
+    expect(labelOf(afterFight.player, flipEnemy)).toEqual({
+      text: '✕',
+      tone: 'refused',
+    });
+    const afterEntry = await capture(page, testInfo, entries, {
       name: 'follow-6-after-fight.png',
       hero: afterFight.player,
       mapId: fight.mapId,
       tile: fight.seed,
       save: afterFight,
       targetId: fight.flipId,
-      note: `same page as the fight; ${fight.flipId} now reads ${fight.flipPost.text} (${fight.flipPost.tone})`,
+      note: 'same page as the fight; floor1-den-mite-2 now reads ✕ (refused)',
     });
+    const flipAfter = afterEntry.enemies.find(
+      (enemy) => enemy.id === 'floor1-den-mite-2',
+    );
+    expect(flipAfter?.text, 'indexed post-fight label').toBe('✕');
+    expect(flipAfter?.tone, 'indexed post-fight tone').toBe('refused');
 
     // The index the reviewer reads: every screenshot with its expected
     // labels, written once, next to the screenshots.
