@@ -1022,6 +1022,33 @@ describe('combat traits', () => {
       expect(hasRealLossChance(justBelow)).toBe(false);
     });
 
+    it('forecasts a fight the save lets hold fractional stats', () => {
+      // save.ts accepts any finite stat, so a hand-edited save can hand
+      // the walk a fractional blow; BigInt(damage) once threw RangeError
+      // inside the forecast. The fight scales to whole numbers and reads
+      // the same cost in the hero's own HP.
+      const hero = { hp: 20.5, attack: 10, defense: 2.5, agility: 5, gold: 0 };
+      const foe = { hp: 12.5, attack: 6, defense: 0, agility: 5 };
+      const preview = previewCombat(hero, foe);
+      if (!preview.winnable) throw new Error('expected a winnable forecast');
+      // Two hits fell 12.5 HP; the enemy answers once for 6 − 2.5 = 3.5.
+      // The mean comes back in the hero's own HP and rounds half-up, as
+      // every whole-fight mean does (the wisp's 199.5): 3.5 → 4.
+      expect(preview).toMatchObject({ hitsNeeded: 2, hpLoss: 4 });
+      expect(preview.lossChance).toBe(0);
+    });
+
+    it('rounds a fight no power of ten can scale to whole numbers', () => {
+      // 1.2345678 is still fractional at ×1000, so the blow rounds to 1:
+      // three hero swings, two answers, 2 HP the cost.
+      const hero = { hp: 50, attack: 10, defense: 0, agility: 5, gold: 0 };
+      const foe = { hp: 30, attack: 1.2345678, defense: 0, agility: 5 };
+      const preview = previewCombat(hero, foe);
+      if (!preview.winnable) throw new Error('expected a winnable forecast');
+      expect(preview).toMatchObject({ hitsNeeded: 3, hpLoss: 2 });
+      expect(preview.lossChance).toBe(0);
+    });
+
     it('agrees with played-out fights', () => {
       // A deterministic mulberry32, so a failure replays exactly.
       const seeded = (seed: number): Rng => {
