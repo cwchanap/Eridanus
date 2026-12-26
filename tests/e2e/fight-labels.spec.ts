@@ -180,9 +180,13 @@ type Rect = { x: number; y: number; width: number; height: number };
 type IndexedEnemy = {
   id: string;
   sprite: string;
-  // null while a fight plays: the scene draws no labels then.
+  // The pure label (`fightLabel`'s); null while a fight plays: the scene
+  // draws no labels then.
   text: string | null;
   tone: string | null;
+  // What `fitFightLabel` actually drew: `text` at normal sizes, the
+  // compact form (the space dropped) below 11 CSS px.
+  drawnText: string | null;
   fontSizeCss: number | null;
   // The side padding the box was fitted with (read from `fitFightLabel`,
   // never re-derived from the size): the scene draws the same padding.
@@ -377,6 +381,7 @@ function projectedLabels(
         sprite: resolveEntityAsset(entity, save) ?? '',
         text: null,
         tone: null,
+        drawnText: null,
         fontSizeCss: null,
         paddingEm: null,
         tileRect,
@@ -390,7 +395,8 @@ function projectedLabels(
       ? opts.textEmOf
       : (text: string) => ESTIMATED_EM_PER_CHAR * text.length;
     // The scene draws `fitFightLabel`'s text at its size and padding, so
-    // the projection reads all three back from it.
+    // the projection reads those back from it; `drawnText` holds what it
+    // drew beside the pure label kept in `text`/`tone`.
     const fitted = fitFightLabel(label, zoom, 1, em);
     const font = fitted.fontSize;
     const width = font * (em(fitted.text) + 2 * fitted.paddingEm);
@@ -423,8 +429,9 @@ function projectedLabels(
     visible.push({
       id: entity.id,
       sprite: resolveEntityAsset(entity, save) ?? '',
-      text: fitted.text,
-      tone: fitted.tone,
+      text: label.text,
+      tone: label.tone,
+      drawnText: fitted.text,
       fontSizeCss: fitted.fontSize,
       paddingEm: fitted.paddingEm,
       tileRect,
@@ -525,11 +532,13 @@ async function capture(
   // and the padding the scene actually draws, so a rendered box wider or
   // taller than the projection cannot hide behind these asserts.
   const ratio = await page.evaluate(() => window.devicePixelRatio);
-  const drawable = enemies.filter((enemy) => enemy.text !== null);
+  // The drawn text is what the box shows, so the measured box sizes that
+  // (the compact form at the smallest tiles).
+  const drawable = enemies.filter((enemy) => enemy.drawnText !== null);
   const metrics = await measureTexts(
     page,
     drawable.map((enemy) => ({
-      text: enemy.text!,
+      text: enemy.drawnText!,
       fontPx: Math.max(1, Math.round(enemy.fontSizeCss! * ratio)),
     })),
   );
@@ -548,7 +557,7 @@ async function capture(
       width,
       height,
     };
-    const what = `${enemy.id} measured "${enemy.text}" (${width.toFixed(1)}x${height.toFixed(1)} css px in a ${enemy.tileRect.width.toFixed(0)} px tile)`;
+    const what = `${enemy.id} measured "${enemy.drawnText}" (${width.toFixed(1)}x${height.toFixed(1)} css px in a ${enemy.tileRect.width.toFixed(0)} px tile)`;
     // The box's SIZE must sit inside the tile: ±0.1 px, tighter than the
     // position edges below, so a slow leak cannot hide here.
     expect(
@@ -822,7 +831,7 @@ test.describe('fight labels on the map', () => {
     // Acceptance 3 at this window.
     const save = headSave(GUARDIAN_HEADLINE);
     await seedSave(page, save);
-    const entry = await capture(page, testInfo, entries, {
+    await capture(page, testInfo, entries, {
       name: `guardian-headline-122-${view.width}x${view.height}.png`,
       hero: GUARDIAN_HEADLINE,
       mapId: 'floor5',
@@ -831,10 +840,6 @@ test.describe('fight labels on the map', () => {
       targetId: guardian.id,
       note: 'acceptance 3: the Core Guardian reads `! 122` (risky) for HP 139 / ATK 37 / DEF 35',
     });
-    const indexed = entry.enemies.find((enemy) => enemy.id === guardian.id);
-    expect(indexed, 'guardian indexed on the shot').toBeTruthy();
-    indexed!.text = HEADLINE_READING.text;
-    indexed!.tone = HEADLINE_READING.tone;
     return entries;
   }
 
@@ -887,7 +892,7 @@ test.describe('fight labels on the map', () => {
     // Acceptance 3 at the smallest window.
     const save = headSave(GUARDIAN_HEADLINE);
     await seedSave(page, save);
-    const entry = await capture(page, testInfo, entries, {
+    await capture(page, testInfo, entries, {
       name: `guardian-headline-122-683x325.png`,
       hero: GUARDIAN_HEADLINE,
       mapId: 'floor5',
@@ -896,10 +901,6 @@ test.describe('fight labels on the map', () => {
       targetId: guardian.id,
       note: 'acceptance 3: the Core Guardian reads `! 122` (risky) for HP 139 / ATK 37 / DEF 35',
     });
-    const indexed = entry.enemies.find((enemy) => enemy.id === guardian.id);
-    expect(indexed, 'guardian indexed on the shot').toBeTruthy();
-    indexed!.text = HEADLINE_READING.text;
-    indexed!.tone = HEADLINE_READING.tone;
     writeIndex(testInfo, '683x325', entries);
   });
 
@@ -1083,7 +1084,7 @@ test.describe('fight labels on the map', () => {
       flipOnScreen?.visible,
       'flip enemy label inside the viewport before the fight',
     ).toBe(true);
-    const beforeFight = await capture(page, testInfo, entries, {
+    await capture(page, testInfo, entries, {
       name: 'follow-4-before-fight.png',
       hero: fight.pre,
       mapId: fight.mapId,
@@ -1092,14 +1093,6 @@ test.describe('fight labels on the map', () => {
       targetId: fight.flipId,
       note: 'floor1-den-mite-2 reads 10 (safe) before the fight on floor1-den-mite-1',
     });
-    // The index carries the pinned literals, not what the module computed
-    // at capture time: the reviewer reads the numbers the test pins.
-    const flipBefore = beforeFight.enemies.find(
-      (enemy) => enemy.id === FLIP.id,
-    );
-    expect(flipBefore, 'flip enemy indexed on the pre-fight shot').toBeTruthy();
-    flipBefore!.text = FLIP.before.text;
-    flipBefore!.tone = FLIP.before.tone;
 
     await press(page, KEYS[fight.bump]);
     await expect(page.getByTestId('combat-prompt')).toBeVisible();
@@ -1141,7 +1134,7 @@ test.describe('fight labels on the map', () => {
     expect(afterFight.defeatedEnemyIds).toContain(fight.foe.id);
     expect(afterFight.tile).toEqual(fight.seed);
     expect(labelOf(afterFight.player, flipEnemy)).toEqual(FLIP.after);
-    const afterEntry = await capture(page, testInfo, entries, {
+    await capture(page, testInfo, entries, {
       name: 'follow-6-after-fight.png',
       hero: afterFight.player,
       mapId: fight.mapId,
@@ -1150,10 +1143,6 @@ test.describe('fight labels on the map', () => {
       targetId: fight.flipId,
       note: 'same page as the fight; floor1-den-mite-2 now reads ✕ (refused)',
     });
-    const flipAfter = afterEntry.enemies.find((enemy) => enemy.id === FLIP.id);
-    expect(flipAfter, 'flip enemy indexed on the post-fight shot').toBeTruthy();
-    flipAfter!.text = FLIP.after.text;
-    flipAfter!.tone = FLIP.after.tone;
 
     writeIndex(testInfo, 'follow', entries);
   });
