@@ -11,13 +11,21 @@ import {
   isLayoutFloor,
   isTileBlockedByEntity,
 } from '../../src/game/content';
-import { hasRealLossChance, previewCombat } from '../../src/game/combat';
+import {
+  hasRealLossChance,
+  previewCombat,
+  simulateFight,
+} from '../../src/game/combat';
+import { tileInDirection } from '../../src/game/geometry';
+import { dispatchInput } from '../../src/game/session';
 import { createInitialGameState } from '../../src/game/state';
 import type {
+  Direction,
   EnemyEntity,
   GameState,
   MapId,
   PlayerStats,
+  SessionState,
   Tile,
 } from '../../src/game/types';
 import { TILE_SIZE, resolveEntityAsset } from '../../src/phaser/assets';
@@ -30,7 +38,12 @@ import {
   type Point,
   type Size,
 } from '../../src/phaser/camera';
-import { fightLabel, labelFontSize } from '../../src/phaser/labels';
+import {
+  fightLabel,
+  labelFontSize,
+  type FightLabel,
+} from '../../src/phaser/labels';
+import { routeMoves } from '../helpers/route';
 import { fixRolls, savedGame } from './journey';
 
 const found = findEntityById('floor1-west-sentry');
@@ -41,11 +54,6 @@ if (guardianFound?.kind !== 'enemy') {
   throw new Error('floor5-core-guardian missing');
 }
 const guardian = guardianFound;
-const rearLurkerFound = findEntityById('floor1-rear-lurker');
-if (rearLurkerFound?.kind !== 'enemy') {
-  throw new Error('floor1-rear-lurker missing');
-}
-const rearLurker = rearLurkerFound;
 
 const initial = createInitialGameState();
 const BASE = initial.player;
@@ -167,21 +175,27 @@ test("the plan's numbers, against the real content", () => {
 
 type Rect = { x: number; y: number; width: number; height: number };
 
+type IndexedEnemy = {
+  id: string;
+  sprite: string;
+  // null while a fight plays: the scene draws no labels then.
+  text: string | null;
+  tone: string | null;
+  fontSizeCss: number | null;
+  tileRect: Rect;
+  // The projected box from the same width estimate that caps the font.
+  labelRect: Rect | null;
+  // The box measured with the browser's own font metrics.
+  measuredRect?: Rect | null;
+};
+
 type LabelIndexEntry = {
   screenshot: string;
   window: string;
-  hero: string;
+  hero: PlayerStats;
   mapId: MapId;
   tile: Tile;
-  enemies: {
-    id: string;
-    sprite: string;
-    text: string;
-    tone: string;
-    fontSizeCss: number;
-    tileRect: Rect;
-    labelRect: Rect;
-  }[];
+  enemies: IndexedEnemy[];
   note?: string;
 };
 
@@ -268,6 +282,16 @@ function heroVariants(enemy: EnemyEntity): {
   return list;
 }
 
+const KEYS: Record<
+  Direction,
+  'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'
+> = {
+  north: 'ArrowUp',
+  south: 'ArrowDown',
+  east: 'ArrowRight',
+  west: 'ArrowLeft',
+};
+
 // Boot a page on a hand-written save through the same localStorage
 // boundary a real run saves to.
 async function seedSave(page: Page, save: GameState): Promise<void> {
@@ -288,14 +312,17 @@ const press = async (
   key: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight',
 ): Promise<void> => page.keyboard.press(key, { delay: 50 });
 
-// The labels WorldScene draws for `save`, projected to CSS pixels with the
-// same pure camera math display.spec.ts uses. Each visible label must sit
-// inside its own tile (±1 px).
+// The labels WorldScene would draw for `save`, projected to CSS pixels
+// with the same pure camera math display.spec.ts uses. This projection
+// check pins the real browser's camera math: each estimated box must sit
+// inside its own tile (±1 px). With `noLabels` (a fight playing) every
+// on-screen enemy is still listed, with no label expected.
 function projectedLabels(
   view: Size,
   heroTile: Tile,
   save: GameState,
-): LabelIndexEntry['enemies'] {
+  opts: { noLabels?: boolean } = {},
+): IndexedEnemy[] {
   const strip = logStrip(view.width);
   const top = hudTop(view.width, view.height);
   const zoom = followZoom(view, top, strip);
@@ -305,7 +332,7 @@ function projectedLabels(
   } satisfies Point);
   const toCss = (world: Point) => toScreen(view, centre, zoom, world);
   const side = TILE_SIZE * zoom;
-  const visible: LabelIndexEntry['enemies'] = [];
+  const visible: IndexedEnemy[] = [];
   for (const entity of getActiveEntities(save)) {
     if (entity.kind !== 'enemy') continue;
     const tile = entity.tile;
@@ -320,6 +347,18 @@ function projectedLabels(
       tileRect.y < view.height &&
       tileRect.y + side > 0;
     if (!onScreen) continue;
+    if (opts.noLabels) {
+      visible.push({
+        id: entity.id,
+        sprite: resolveEntityAsset(entity, save) ?? '',
+        text: null,
+        tone: null,
+        fontSizeCss: null,
+        tileRect,
+        labelRect: null,
+      });
+      continue;
+    }
     const label = labelOf(save.player, entity);
     const font = labelFontSize(label.text, zoom, 1);
     const width = font * (0.62 * label.text.length + 0.5);
@@ -362,20 +401,45 @@ function projectedLabels(
   return visible;
 }
 
+// Measure each label's text with the browser's own font metrics, exactly
+// as WorldScene hands them to Phaser: the device-pixel font size, and
+// Phaser's own metrics probe (Text height = the `|MÉqgy` ascent + descent,
+// not the label string's ink) for the box height.
+async function measureTexts(
+  page: Page,
+  texts: { text: string; fontPx: number }[],
+): Promise<{ w: number; asc: number; desc: number }[]> {
+  return page.evaluate(async (inputs) => {
+    await document.fonts.ready;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d')!;
+    return inputs.map(({ text, fontPx }) => {
+      ctx.font = `bold ${fontPx}px Cinzel, serif`;
+      const m = ctx.measureText(text);
+      const probe = ctx.measureText('|MÉqgy');
+      return {
+        w: m.width,
+        asc: probe.actualBoundingBoxAscent,
+        desc: probe.actualBoundingBoxDescent,
+      };
+    });
+  }, texts);
+}
+
 async function capture(
   page: Page,
   testInfo: TestInfo,
   entries: LabelIndexEntry[],
   opts: {
     name: string;
-    hero: string;
+    hero: PlayerStats;
     mapId: MapId;
     tile: Tile;
     save: GameState;
     targetId?: string;
     note?: string;
   },
-): Promise<void> {
+): Promise<LabelIndexEntry> {
   await page.locator('#game canvas').waitFor({ state: 'visible' });
   await page.waitForTimeout(300);
   const view = page.viewportSize()!;
@@ -385,9 +449,53 @@ async function capture(
       enemies.some((enemy) => enemy.id === opts.targetId),
       `${opts.targetId} on screen`,
     ).toBe(true);
+  // The measured box is independent of the 0.62 estimate: it sizes the
+  // text with the browser's own font metrics, so a rendered box wider or
+  // taller than the estimate cannot hide behind the projection check.
+  const ratio = await page.evaluate(() => window.devicePixelRatio);
+  const drawable = enemies.filter((enemy) => enemy.text !== null);
+  const metrics = await measureTexts(
+    page,
+    drawable.map((enemy) => ({
+      text: enemy.text!,
+      fontPx: Math.max(1, Math.round(enemy.fontSizeCss! * ratio)),
+    })),
+  );
+  drawable.forEach((enemy, i) => {
+    const fontPx = Math.max(1, Math.round(enemy.fontSizeCss! * ratio));
+    // The same padding WorldScene passes Phaser, in device pixels.
+    const padX = Math.round(fontPx * 0.25);
+    const padY = Math.round(fontPx * 0.08);
+    const scale = enemy.fontSizeCss! / fontPx;
+    const width = (metrics[i]!.w + 2 * padX) * scale;
+    const height = (metrics[i]!.asc + metrics[i]!.desc + 2 * padY) * scale;
+    const measuredRect = {
+      x: enemy.tileRect.x + enemy.tileRect.width / 2 - width / 2,
+      y: enemy.tileRect.y + enemy.tileRect.height - height,
+      width,
+      height,
+    };
+    const what = `${enemy.id} measured "${enemy.text}" (${width.toFixed(1)}x${height.toFixed(1)} css px in a ${enemy.tileRect.width.toFixed(0)} px tile)`;
+    expect(
+      measuredRect.x,
+      `${what}: measured left edge`,
+    ).toBeGreaterThanOrEqual(enemy.tileRect.x - 1);
+    expect(measuredRect.y, `${what}: measured top edge`).toBeGreaterThanOrEqual(
+      enemy.tileRect.y - 1,
+    );
+    expect(
+      measuredRect.x + measuredRect.width,
+      `${what}: measured right edge`,
+    ).toBeLessThanOrEqual(enemy.tileRect.x + enemy.tileRect.width + 1);
+    expect(
+      measuredRect.y + measuredRect.height,
+      `${what}: measured bottom edge`,
+    ).toBeLessThanOrEqual(enemy.tileRect.y + enemy.tileRect.height + 1);
+    enemy.measuredRect = measuredRect;
+  });
   const screenshot = testInfo.outputPath(opts.name);
   await page.screenshot({ path: screenshot });
-  entries.push({
+  const entry: LabelIndexEntry = {
     screenshot: path.basename(screenshot),
     window: `${view.width}x${view.height}`,
     hero: opts.hero,
@@ -395,7 +503,170 @@ async function capture(
     tile: opts.tile,
     enemies,
     ...(opts.note ? { note: opts.note } : {}),
-  });
+  };
+  entries.push(entry);
+  return entry;
+}
+
+// Walks the hero along the pure BFS route, pressing the same keys, and
+// leaves the page's save exactly where the rules put it: the reload-free
+// walk between an action and its capture.
+async function walkLive(
+  page: Page,
+  from: GameState,
+  goal: Tile,
+): Promise<GameState> {
+  const route = routeMoves(from, goal);
+  if (!route)
+    throw new Error(
+      `no walk from ${from.mapId} ${from.tile.x},${from.tile.y} to ${goal.x},${goal.y}`,
+    );
+  let session: SessionState = { game: from, pending: null };
+  for (const direction of route) {
+    const result = dispatchInput(session, { kind: 'move', direction }, () => 0);
+    if (!result.ok) throw new Error(`${direction} refused (${result.reason})`);
+    session = result.session;
+    await press(page, KEYS[direction]);
+  }
+  await expect.poll(() => savedGame(page)).toEqual(session.game);
+  return session.game;
+}
+
+// The exact HP a fight costs when every blow lands (the rolls the page's
+// fixRolls pins), or null if the hero would not win it.
+function fixedRollCost(player: PlayerStats, foe: EnemyEntity): number | null {
+  const { blows, won } = simulateFight(player, foe.stats, () => 0);
+  if (!won) return null;
+  return player.hp - blows[blows.length - 1]!.heroHp;
+}
+
+// A tile whose label sits clear of the floating panels: between the top
+// panels and the message log, so the screenshot really shows it.
+function inFreeBand(rect: Rect, view: Size): boolean {
+  return (
+    rect.y >= hudTop(view.width, view.height) &&
+    rect.y + rect.height <= view.height - logStrip(view.width)
+  );
+}
+
+// A fight on floors 1–2 whose hero, built from the fought enemy (ATK =
+// defense + 10, DEF = attack − 10, HP = one above the fixed-roll cost),
+// leaves HP so low that a surviving enemy on screen reads differently
+// after the fight than before it. Found at test time over the real
+// content, so a retune that removes every such pair fails loudly here.
+function findFightFlip(): {
+  mapId: MapId;
+  seed: Tile;
+  bump: Direction;
+  foe: EnemyEntity;
+  pre: PlayerStats;
+  flipId: string;
+  flipPre: FightLabel;
+  flipPost: FightLabel;
+} {
+  const view: Size = { width: 1440, height: 900 };
+  const opposite: Record<Direction, Direction> = {
+    north: 'south',
+    south: 'north',
+    east: 'west',
+    west: 'east',
+  };
+  for (const mapId of ['floor1', 'floor2'] as const) {
+    for (const entity of MAPS[mapId].entities) {
+      if (entity.kind !== 'enemy') continue;
+      for (const side of ['north', 'south', 'east', 'west'] as const) {
+        const seed = tileInDirection(entity.tile, side);
+        const probe: PlayerStats = {
+          hp: 1_000_000,
+          attack: entity.stats.defense + 10,
+          defense: Math.max(0, entity.stats.attack - 10),
+          agility: 5,
+          gold: 0,
+        };
+        if (!previewCombat(probe, entity.stats).winnable) continue;
+        const cost = fixedRollCost(probe, entity);
+        if (cost === null || cost <= 0) continue;
+        const pre = { ...probe, hp: cost + 1 };
+        if (fixedRollCost(pre, entity) !== cost) continue;
+        if (
+          !isLayoutFloor(mapId, seed) ||
+          isTileBlockedByEntity(
+            { ...initial, mapId, tile: seed, player: pre },
+            seed,
+          )
+        )
+          continue;
+        const post = { ...pre, hp: 1 };
+        const flip = projectedLabels(view, seed, {
+          ...initial,
+          mapId,
+          tile: seed,
+          player: pre,
+        }).find((enemy) => {
+          if (enemy.id === entity.id || enemy.text === null) return false;
+          const other = findEntityById(enemy.id);
+          if (other?.kind !== 'enemy') return false;
+          if (
+            Math.max(
+              Math.abs(other.tile.x - seed.x),
+              Math.abs(other.tile.y - seed.y),
+            ) > 3
+          )
+            return false;
+          if (!inFreeBand(enemy.tileRect, view)) return false;
+          return (
+            JSON.stringify(labelOf(pre, other)) !==
+            JSON.stringify(labelOf(post, other))
+          );
+        });
+        if (!flip) continue;
+        const flipEnemy = findEntityById(flip.id);
+        if (flipEnemy?.kind !== 'enemy') continue;
+        return {
+          mapId,
+          seed,
+          bump: opposite[side],
+          foe: entity,
+          pre,
+          flipId: flip.id,
+          flipPre: labelOf(pre, flipEnemy),
+          flipPost: labelOf(post, flipEnemy),
+        };
+      }
+    }
+  }
+  throw new Error('no fight flips an on-screen label on floors 1–2');
+}
+
+// A Floor 3 tile the plan's hero can stand on with the East Warden and at
+// least one refused enemy on screen at every capture window.
+function findFloor3ParitySeed(): Tile {
+  const state: GameState = { ...initial, mapId: 'floor3', player: PLAN_FLOOR3 };
+  const views: Size[] = [
+    { width: 1440, height: 900 },
+    { width: 683, height: 325 },
+    { width: 400, height: 844 },
+  ];
+  for (let y = 0; y < MAPS.floor3.layout.length; y++) {
+    for (let x = 0; x < MAPS.floor3.layout[y]!.length; x++) {
+      const tile = { x, y };
+      if (!isLayoutFloor('floor3', tile)) continue;
+      if (isTileBlockedByEntity(state, tile)) continue;
+      if (
+        views.every((view) => {
+          const enemies = projectedLabels(view, tile, state);
+          return (
+            enemies.some((enemy) => enemy.id === 'floor3-east-warden') &&
+            enemies.some((enemy) => enemy.tone === 'refused')
+          );
+        })
+      )
+        return tile;
+    }
+  }
+  throw new Error(
+    'no Floor 3 tile shows the East Warden and a refused enemy at every window',
+  );
 }
 
 test.describe('fight labels on the map', () => {
@@ -404,8 +675,11 @@ test.describe('fight labels on the map', () => {
   test('every label stays inside its tile, at every sprite, and follows the hero', async ({
     page,
   }, testInfo) => {
-    // ~60 page loads at three window sizes, plus the fought-over seed.
+    // ~60 page loads at three window sizes, plus the fought-over seed and
+    // the walks between the purchase captures.
     test.setTimeout(480_000);
+    // Pinned rolls for the story's fight, installed before any load.
+    await fixRolls(page, 0);
     const entries: LabelIndexEntry[] = [];
 
     // Every distinct enemy sprite, in all three label states, at both
@@ -427,7 +701,7 @@ test.describe('fight labels on the map', () => {
           await seedSave(page, save);
           await capture(page, testInfo, entries, {
             name: `${seed.enemy.id}-${variant.hero}-${view.width}x${view.height}.png`,
-            hero: variant.hero,
+            hero: variant.player,
             mapId: seed.mapId,
             tile: seed.tile,
             save,
@@ -450,12 +724,52 @@ test.describe('fight labels on the map', () => {
     await seedSave(page, wideSave);
     await capture(page, testInfo, entries, {
       name: `guardian-wide-risky-683x325.png`,
-      hero: '456 hp / 24 atk / 35 def',
+      hero: GUARDIAN_LONG,
       mapId: 'floor5',
       tile: wideSave.tile,
       save: wideSave,
       targetId: guardian.id,
     });
+
+    // --- The plan's Floor 3 mockup parity: one seed, three windows ------
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const parityTile = findFloor3ParitySeed();
+    const paritySave: GameState = {
+      ...initial,
+      mapId: 'floor3',
+      tile: parityTile,
+      player: PLAN_FLOOR3,
+    };
+    await seedSave(page, paritySave);
+    for (const view of [
+      { width: 1440, height: 900 },
+      { width: 683, height: 325 },
+      { width: 400, height: 844 },
+    ]) {
+      // Live resizes of the same scene: refresh() redraws on resize.
+      await page.setViewportSize(view);
+      const entry = await capture(page, testInfo, entries, {
+        name: `floor3-parity-${view.width}x${view.height}.png`,
+        hero: PLAN_FLOOR3,
+        mapId: 'floor3',
+        tile: parityTile,
+        save: paritySave,
+        targetId: 'floor3-east-warden',
+        note: 'plan Floor 3 hero: `! 56` in red on the East Warden, `✕` on the refused enemies',
+      });
+      expect(
+        entry.enemies.some((enemy) => enemy.tone === 'refused'),
+        'a refused enemy on screen',
+      ).toBe(true);
+      expect(
+        entry.enemies.some(
+          (enemy) =>
+            enemy.id === 'floor3-east-warden' && enemy.tone === 'risky',
+        ),
+        'the East Warden reads risky on screen',
+      ).toBe(true);
+    }
 
     // --- The numbers follow the hero (Floor 1 west sentry: 7) -----------
 
@@ -464,8 +778,15 @@ test.describe('fight labels on the map', () => {
     // the west cache (5,13); (16,12) in front of the village armorer.
     const sentrySide = { x: sentry.tile.x + 1, y: sentry.tile.y };
     const cacheSide = { x: 5, y: 12 };
+    const floor1ToVillage = findEntityById('floor1-to-village');
+    if (floor1ToVillage?.kind !== 'portal')
+      throw new Error('floor1-to-village portal missing');
+    const villageToFloor1 = findEntityById('village-to-floor1');
+    if (villageToFloor1?.kind !== 'portal')
+      throw new Error('village-to-floor1 portal missing');
 
-    // Purchase: the vest drops the sentry from 7 to 4.
+    // Purchase: the vest drops the sentry from 7 to 4. The after shot is
+    // the live scene walked back through the real village stair.
     const before: GameState = {
       ...initial,
       mapId: 'floor1',
@@ -476,19 +797,16 @@ test.describe('fight labels on the map', () => {
     expect(labelOf(before.player, sentry)).toEqual({ text: '7', tone: 'safe' });
     await capture(page, testInfo, entries, {
       name: 'follow-1-before.png',
-      hero: 'base + 30 gold',
+      hero: before.player,
       mapId: 'floor1',
       tile: sentrySide,
       save: before,
       targetId: sentry.id,
     });
 
-    await seedSave(page, {
-      ...initial,
-      mapId: 'village',
-      tile: { x: 16, y: 12 },
-      player: { ...BASE, gold: 30 },
-    });
+    const village = await walkLive(page, before, floor1ToVillage.tile);
+    expect(village.mapId).toBe('village');
+    await walkLive(page, village, { x: 16, y: 12 });
     await press(page, 'ArrowDown');
     const prompt = page.getByTestId('purchase-prompt');
     await expect(prompt).toBeVisible();
@@ -499,24 +817,30 @@ test.describe('fight labels on the map', () => {
     );
     const bought = (await savedGame(page)) as GameState;
     expect(bought.player.defense).toBe(heroWithVest.defense);
+    expect(bought.itemIds).toContain('leather-vest');
     expect(labelOf(bought.player, sentry)).toEqual({ text: '4', tone: 'safe' });
-    const afterVest: GameState = {
-      ...bought,
-      mapId: 'floor1',
-      tile: sentrySide,
-    };
-    await seedSave(page, afterVest);
+    const backOnFloor1 = await walkLive(page, bought, villageToFloor1.tile);
+    expect(backOnFloor1.mapId).toBe('floor1');
+    const walkedBack = await walkLive(page, backOnFloor1, sentrySide);
+    expect(walkedBack.player.defense).toBe(heroWithVest.defense);
     await capture(page, testInfo, entries, {
       name: 'follow-2-after-vest.png',
-      hero: 'base + Leather Vest',
+      hero: walkedBack.player,
       mapId: 'floor1',
       tile: sentrySide,
-      save: afterVest,
+      save: walkedBack,
       targetId: sentry.id,
+      note: 'walked back from the village purchase through the real stair; the sentry now reads 4',
     });
 
-    // Chest: the west cache (+1 DEF) drops the sentry from 4 to 2.
-    await seedSave(page, { ...afterVest, tile: cacheSide });
+    // Chest: the west cache (+1 DEF) drops the sentry from 4 to 2, on the
+    // live scene — the bump and its capture share one page.
+    const chestSave: GameState = {
+      ...bought,
+      mapId: 'floor1',
+      tile: cacheSide,
+    };
+    await seedSave(page, chestSave);
     await press(page, 'ArrowDown');
     await expect(page.getByTestId('effect')).toHaveAttribute(
       'data-effect',
@@ -528,65 +852,89 @@ test.describe('fight labels on the map', () => {
       text: '2',
       tone: 'safe',
     });
-    await seedSave(page, { ...afterChest, tile: cacheSide });
     await capture(page, testInfo, entries, {
       name: 'follow-3-after-chest.png',
-      hero: 'base + vest + west cache',
+      hero: afterChest.player,
       mapId: 'floor1',
       tile: cacheSide,
       save: afterChest,
       targetId: sentry.id,
+      note: 'same page as the bump; the sentry now reads 2',
     });
 
-    // Fight: HP only, so an enemy whose expected loss lands between the
-    // hero's HP before and after flips. The rear lurker costs ~27: risky
-    // beside the 30 hp hero, refused against the 22 left over.
-    await fixRolls(page, 0);
+    // Fight: HP only, so a surviving enemy on screen flips once the hero's
+    // HP drops. The fought enemy and the flipping one are found over the
+    // real content, with rolls pinned so the page replays the exact cost.
+    const fight = findFightFlip();
+    const flipEnemy = findEntityById(fight.flipId);
+    if (flipEnemy?.kind !== 'enemy') throw new Error('flip enemy missing');
+    expect(fight.flipPre).not.toEqual(fight.flipPost);
     const fightSave: GameState = {
       ...initial,
-      mapId: 'floor1',
-      tile: sentrySide,
-      player: { ...BASE },
+      mapId: fight.mapId,
+      tile: fight.seed,
+      player: fight.pre,
     };
     await seedSave(page, fightSave);
-    expect(labelOf(fightSave.player, rearLurker)).toEqual({
-      text: '! 27',
-      tone: 'risky',
+    expect(labelOf(fight.pre, flipEnemy)).toEqual(fight.flipPre);
+    const flipOnScreen = projectedLabels(
+      { width: 1440, height: 900 },
+      fight.seed,
+      fightSave,
+    ).find((enemy) => enemy.id === fight.flipId);
+    expect(flipOnScreen, 'flip enemy on screen before the fight').toBeTruthy();
+    await capture(page, testInfo, entries, {
+      name: 'follow-4-before-fight.png',
+      hero: fight.pre,
+      mapId: fight.mapId,
+      tile: fight.seed,
+      save: fightSave,
+      targetId: fight.flipId,
+      note: `${fight.flipId} reads ${fight.flipPre.text} (${fight.flipPre.tone}) before the fight on ${fight.foe.id}`,
     });
-    await press(page, 'ArrowLeft');
+
+    await press(page, KEYS[fight.bump]);
     await expect(page.getByTestId('combat-prompt')).toBeVisible();
     await page.keyboard.press('Enter');
     const battle = page.getByTestId('battle');
     await expect(battle).toBeVisible();
-    const midFight = testInfo.outputPath('follow-4-mid-fight.png');
+    // Mid-replay the scene still shows the pre-fight map, so the same
+    // projection lists every on-screen enemy — with no label expected.
+    const midFight = testInfo.outputPath('follow-5-mid-fight.png');
     await page.screenshot({ path: midFight });
     entries.push({
       screenshot: path.basename(midFight),
       window: '1440x900',
-      hero: 'base, fight playing',
-      mapId: 'floor1',
-      tile: sentrySide,
-      enemies: [],
-      note: 'no labels while the fight plays',
+      hero: fight.pre,
+      mapId: fight.mapId,
+      tile: fight.seed,
+      enemies: projectedLabels(
+        { width: 1440, height: 900 },
+        fight.seed,
+        fightSave,
+        { noLabels: true },
+      ),
+      note: `no labels while the fight plays; ${fight.flipId} at its listed tile is where a label would return`,
     });
     await expect(battle).toBeHidden();
     await expect(page.getByTestId('effect')).toHaveAttribute(
       'data-effect',
       'enemyDefeated',
     );
+    await page.keyboard.press('Escape');
     const afterFight = (await savedGame(page)) as GameState;
-    expect(afterFight.player.hp).toBeLessThan(fightSave.player.hp);
-    expect(labelOf(afterFight.player, rearLurker)).toEqual({
-      text: '✕',
-      tone: 'refused',
-    });
-    await seedSave(page, afterFight);
+    expect(afterFight.player.hp).toBe(1);
+    expect(afterFight.defeatedEnemyIds).toContain(fight.foe.id);
+    expect(afterFight.tile).toEqual(fight.seed);
+    expect(labelOf(afterFight.player, flipEnemy)).toEqual(fight.flipPost);
     await capture(page, testInfo, entries, {
-      name: 'follow-5-after-fight.png',
-      hero: `base after the sentry (${afterFight.player.hp} hp)`,
-      mapId: 'floor1',
-      tile: sentrySide,
+      name: 'follow-6-after-fight.png',
+      hero: afterFight.player,
+      mapId: fight.mapId,
+      tile: fight.seed,
       save: afterFight,
+      targetId: fight.flipId,
+      note: `same page as the fight; ${fight.flipId} now reads ${fight.flipPost.text} (${fight.flipPost.tone})`,
     });
 
     // The index the reviewer reads: every screenshot with its expected
