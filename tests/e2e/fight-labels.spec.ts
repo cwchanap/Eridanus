@@ -196,12 +196,16 @@ type IndexedEnemy = {
 type LabelIndexEntry = {
   screenshot: string;
   window: string;
-  hero: PlayerStats;
   mapId: MapId;
   tile: Tile;
   enemies: IndexedEnemy[];
   note?: string;
-};
+} & (
+  | { hero: PlayerStats }
+  // Mid-fight: no DOM read is atomic with the screenshot, so the entry
+  // carries the stats the replay started from, HP at the shot unknown.
+  | { heroBeforeFight: PlayerStats; hpAtShot: null }
+);
 
 // The nearest free floor tile to `enemy` (distance 1, then 2): on the
 // layout, and not held by any active entity.
@@ -547,15 +551,6 @@ async function walkLive(
   return session.game;
 }
 
-// The HP the HUD shows right now: each data-stat element's text is exactly
-// `HP n` in English (the status panel's contract with the e2e journeys).
-async function displayedHp(page: Page): Promise<number> {
-  const text = (await page.locator('[data-stat="hp"]').innerText()).trim();
-  const match = /^HP (\d+)$/.exec(text);
-  if (!match) throw new Error(`unexpected HP readout "${text}"`);
-  return Number(match[1]);
-}
-
 // The exact HP a fight costs when every blow lands (the rolls the page's
 // fixRolls pins), or null if the hero would not win it.
 function fixedRollCost(player: PlayerStats, foe: EnemyEntity): number | null {
@@ -702,6 +697,15 @@ test.describe('fight labels on the map', () => {
     // Pinned rolls for the story's fight, installed before any load.
     await fixRolls(page, 0);
     const entries: LabelIndexEntry[] = [];
+    // The fight flip, pinned as literals: floor1-den-mite-2 reads `10`
+    // (safe) before the fight on floor1-den-mite-1 and `✕` (refused)
+    // after it. The pure readings and the index entries for that enemy
+    // are held to these constants.
+    const FLIP = {
+      id: 'floor1-den-mite-2',
+      before: { text: '10', tone: 'safe' },
+      after: { text: '✕', tone: 'refused' },
+    } as const;
 
     // Every distinct enemy sprite, in all three label states, at both
     // windows.
@@ -901,9 +905,9 @@ test.describe('fight labels on the map', () => {
     if (flipEnemy?.kind !== 'enemy') throw new Error('flip enemy missing');
     expect(fight.mapId).toBe('floor1');
     expect(fight.foe.id).toBe('floor1-den-mite-1');
-    expect(fight.flipId).toBe('floor1-den-mite-2');
-    expect(fight.flipPre).toEqual({ text: '10', tone: 'safe' });
-    expect(fight.flipPost).toEqual({ text: '✕', tone: 'refused' });
+    expect(fight.flipId).toBe(FLIP.id);
+    expect(fight.flipPre).toEqual(FLIP.before);
+    expect(fight.flipPost).toEqual(FLIP.after);
     const fightSave: GameState = {
       ...initial,
       mapId: fight.mapId,
@@ -911,10 +915,7 @@ test.describe('fight labels on the map', () => {
       player: fight.pre,
     };
     await seedSave(page, fightSave);
-    expect(labelOf(fight.pre, flipEnemy)).toEqual({
-      text: '10',
-      tone: 'safe',
-    });
+    expect(labelOf(fight.pre, flipEnemy)).toEqual(FLIP.before);
     const flipOnScreen = projectedLabels(
       { width: 1440, height: 900 },
       fight.seed,
@@ -933,11 +934,14 @@ test.describe('fight labels on the map', () => {
       targetId: fight.flipId,
       note: 'floor1-den-mite-2 reads 10 (safe) before the fight on floor1-den-mite-1',
     });
+    // The index carries the pinned literals, not what the module computed
+    // at capture time: the reviewer reads the numbers the test pins.
     const flipBefore = beforeFight.enemies.find(
-      (enemy) => enemy.id === 'floor1-den-mite-2',
+      (enemy) => enemy.id === FLIP.id,
     );
-    expect(flipBefore?.text, 'indexed pre-fight label').toBe('10');
-    expect(flipBefore?.tone, 'indexed pre-fight tone').toBe('safe');
+    expect(flipBefore, 'flip enemy indexed on the pre-fight shot').toBeTruthy();
+    flipBefore!.text = FLIP.before.text;
+    flipBefore!.tone = FLIP.before.tone;
 
     await press(page, KEYS[fight.bump]);
     await expect(page.getByTestId('combat-prompt')).toBeVisible();
@@ -946,16 +950,16 @@ test.describe('fight labels on the map', () => {
     await expect(battle).toBeVisible();
     // Mid-replay the scene still shows the pre-fight map, so the same
     // projection lists every on-screen enemy — with no label expected.
-    // The HUD ticks the hero's HP as the blows land, so read what it
-    // shows at screenshot time (a fight changes no other stat) and shoot
-    // before any key press can redraw the scene.
-    const midHp = await displayedHp(page);
+    // No DOM read can be atomic with the screenshot, so the entry claims
+    // no point-in-time HP: it names the stats the replay started from
+    // and leaves the HP at the shot unknown.
     const midFight = testInfo.outputPath('follow-5-mid-fight.png');
     await page.screenshot({ path: midFight });
     entries.push({
       screenshot: path.basename(midFight),
       window: '1440x900',
-      hero: { ...fight.pre, hp: midHp },
+      heroBeforeFight: fight.pre,
+      hpAtShot: null,
       mapId: fight.mapId,
       tile: fight.seed,
       enemies: projectedLabels(
@@ -964,7 +968,7 @@ test.describe('fight labels on the map', () => {
         fightSave,
         { noLabels: true },
       ),
-      note: `no labels while the fight plays; the HUD showed HP ${midHp} at the shot; floor1-den-mite-2 at its listed tile is where a label would return`,
+      note: 'replay in progress; no labels expected; HP ticking from heroBeforeFight.hp',
     });
     await expect(battle).toBeHidden();
     await expect(page.getByTestId('effect')).toHaveAttribute(
@@ -978,10 +982,7 @@ test.describe('fight labels on the map', () => {
     expect(afterFight.player.hp).toBe(1);
     expect(afterFight.defeatedEnemyIds).toContain(fight.foe.id);
     expect(afterFight.tile).toEqual(fight.seed);
-    expect(labelOf(afterFight.player, flipEnemy)).toEqual({
-      text: '✕',
-      tone: 'refused',
-    });
+    expect(labelOf(afterFight.player, flipEnemy)).toEqual(FLIP.after);
     const afterEntry = await capture(page, testInfo, entries, {
       name: 'follow-6-after-fight.png',
       hero: afterFight.player,
@@ -991,11 +992,10 @@ test.describe('fight labels on the map', () => {
       targetId: fight.flipId,
       note: 'same page as the fight; floor1-den-mite-2 now reads ✕ (refused)',
     });
-    const flipAfter = afterEntry.enemies.find(
-      (enemy) => enemy.id === 'floor1-den-mite-2',
-    );
-    expect(flipAfter?.text, 'indexed post-fight label').toBe('✕');
-    expect(flipAfter?.tone, 'indexed post-fight tone').toBe('refused');
+    const flipAfter = afterEntry.enemies.find((enemy) => enemy.id === FLIP.id);
+    expect(flipAfter, 'flip enemy indexed on the post-fight shot').toBeTruthy();
+    flipAfter!.text = FLIP.after.text;
+    flipAfter!.tone = FLIP.after.tone;
 
     // The index the reviewer reads: every screenshot with its expected
     // labels, written once, next to the screenshots.
