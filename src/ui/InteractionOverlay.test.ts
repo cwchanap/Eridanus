@@ -215,17 +215,17 @@ describe('the fight prompt', () => {
       preview: preview(lossChance),
     }) as const;
 
-  it('shows the chance to lose beside the HP loss when it is real', () => {
+  it('shows the chance to lose at the end of the cost line when it is real', () => {
     render(fight(0.377));
     const chance = root.querySelector('[data-testid="combat-loss-chance"]');
     expect(chance).not.toBeNull();
     expect(chance?.getAttribute('data-loss-chance')).toBe('38');
     expect(chance?.textContent).toBe('38% chance to lose');
-    // It sits in the cost line, right after the HP loss.
+    // It sits in the cost line, after the "leaves you at ~n" span.
     expect(chance?.closest('.encounter-cost')).not.toBeNull();
-    expect(chance?.previousElementSibling?.getAttribute('data-testid')).toBe(
-      'combat-hp-loss',
-    );
+    expect(
+      chance?.previousElementSibling?.classList.contains('encounter-after'),
+    ).toBe(true);
   });
 
   it('keeps the "leaves you at" text when the chance is below the line', () => {

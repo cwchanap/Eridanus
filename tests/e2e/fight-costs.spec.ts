@@ -129,10 +129,10 @@ for (const view of VIEWS) {
         const chance = page.getByTestId('combat-loss-chance');
         await expect(chance).toHaveAttribute('data-loss-chance', '38');
         await expect(chance).toHaveText(m.ui.chanceToLose(38));
-        // The chance follows the HP loss on the card's cost line.
+        // The chance sits at the cost line's end, after "leaves you at ~n".
         await expect(
           page.locator(
-            '.encounter-cost > [data-testid="combat-hp-loss"] + [data-testid="combat-loss-chance"]',
+            '.encounter-cost > .encounter-after + [data-testid="combat-loss-chance"]',
           ),
         ).toHaveCount(1);
 
@@ -161,6 +161,73 @@ for (const view of VIEWS) {
           expect(
             await after.evaluate((el) => getComputedStyle(el).display),
           ).toBe('none');
+        }
+
+        // The badge matches the mockups' chip: 13 px bold everywhere, warm
+        // dark red on desktop and pure red where it takes "leaves you at"'s
+        // place.
+        const chanceStyle = await chance.evaluate((el) => {
+          const s = getComputedStyle(el);
+          return {
+            background: s.backgroundColor,
+            color: s.color,
+            fontSize: s.fontSize,
+            fontWeight: s.fontWeight,
+          };
+        });
+        if (view.width >= 1024) {
+          expect(chanceStyle.background).toBe('rgb(125, 36, 24)');
+          expect(chanceStyle.color).toBe('rgb(255, 240, 228)');
+        } else {
+          expect(chanceStyle.background).toBe('rgb(143, 32, 24)');
+          expect(chanceStyle.color).toBe('rgb(255, 255, 255)');
+        }
+        expect(chanceStyle.fontSize).toBe('13px');
+        expect(chanceStyle.fontWeight).toBe('700');
+
+        // Position: inline on the HP-loss line at 1024 px and up and in
+        // short landscape, a line of its own under it on phones.
+        const lossRect = await rectOf(page.getByTestId('combat-hp-loss'));
+        const chanceRect = await rectOf(chance);
+        if (view.width <= 639) {
+          expect(
+            chanceRect.y,
+            'badge on its own line, below the HP loss',
+          ).toBeGreaterThanOrEqual(lossRect.y + lossRect.height);
+          expect(
+            Math.abs(chanceRect.x - lossRect.x),
+            'badge left-aligned with the HP loss',
+          ).toBeLessThanOrEqual(2);
+        } else if (view.width >= 1024) {
+          // The chip is one unbroken label, as in every mockup frame; wide
+          // system fonts (Linux headless measures wider than the mockups'
+          // render machine) push it wholly below the cost line instead of
+          // breaking it.
+          expect(
+            chanceRect.height,
+            'badge is one unbroken chip',
+          ).toBeLessThanOrEqual(30);
+          if (Math.abs(chanceRect.y - lossRect.y) <= 2) {
+            const afterRect = await rectOf(after);
+            expect(
+              chanceRect.x,
+              'badge after "leaves you at ~n" on the same line',
+            ).toBeGreaterThanOrEqual(afterRect.x + afterRect.width);
+          } else {
+            expect(
+              chanceRect.y,
+              'badge below the cost line when the line cannot fit it',
+            ).toBeGreaterThanOrEqual(lossRect.y + lossRect.height);
+            expect(
+              chanceRect.x,
+              'badge left-aligned with the cost line',
+            ).toBeGreaterThanOrEqual(lossRect.x);
+          }
+        } else {
+          expect(
+            Math.abs(chanceRect.y - lossRect.y),
+            'badge inline on the HP-loss line',
+          ).toBeLessThanOrEqual(2);
         }
 
         // On a phone the cost line moves above the enemy's stats (the head
@@ -215,6 +282,19 @@ for (const view of VIEWS) {
         ).toHaveCount(1);
         await expect(refusal).toBeVisible();
         await inside(page, refusal);
+        // The refusal reads as the mockups: 14 px semibold in --danger, at
+        // every window size.
+        const refusalStyle = await refusal.evaluate((el) => {
+          const s = getComputedStyle(el);
+          return {
+            color: s.color,
+            fontSize: s.fontSize,
+            fontWeight: s.fontWeight,
+          };
+        });
+        expect(refusalStyle.color).toBe('rgb(239, 106, 92)');
+        expect(refusalStyle.fontSize).toBe('14px');
+        expect(refusalStyle.fontWeight).toBe('600');
         // No button moves when the refusal appears.
         await expect(buy).toBeVisible();
         await expect(leave).toBeVisible();
@@ -286,6 +366,19 @@ for (const view of VIEWS) {
         ).toHaveCount(1);
         await expect(refusal).toBeVisible();
         await inside(page, refusal);
+        // The refusal reads as the mockups: 14 px semibold in --danger, at
+        // every window size.
+        const refusalStyle = await refusal.evaluate((el) => {
+          const s = getComputedStyle(el);
+          return {
+            color: s.color,
+            fontSize: s.fontSize,
+            fontWeight: s.fontWeight,
+          };
+        });
+        expect(refusalStyle.color).toBe('rgb(239, 106, 92)');
+        expect(refusalStyle.fontSize).toBe('14px');
+        expect(refusalStyle.fontWeight).toBe('600');
         for (const [i, offer] of offerRects.entries()) {
           await expect(offers.nth(i)).toBeVisible();
           expectUnchanged(await rectOf(offers.nth(i)), offer, `offer ${i + 1}`);
