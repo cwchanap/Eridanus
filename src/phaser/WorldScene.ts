@@ -46,8 +46,7 @@ import {
   ESTIMATED_EM_PER_CHAR,
   LABEL_STYLE,
   fightLabel,
-  labelFontSize,
-  labelPaddingEm,
+  fitFightLabel,
 } from './labels';
 import { keyChoice, keyDirection } from './keys';
 
@@ -401,29 +400,29 @@ export class WorldScene extends Phaser.Scene {
       for (const entity of getActiveEntities(state)) {
         if (entity.kind !== 'enemy') continue;
         const label = fightLabel(previewCombat(state.player, entity.stats));
-        const css = labelFontSize(label.text, zoom, ratio, textEm(label.text));
+        const fitted = fitFightLabel(label, zoom, ratio, textEm);
         // Created at the camera's resolution and scaled back, so the text
         // stays crisp at any zoom (as the damage number below).
-        const fontSize = Math.max(1, Math.round(css * ratio));
+        const fontSize = Math.max(1, Math.round(fitted.fontSize * ratio));
         this.add
           .text(
             (entity.tile.x + 0.5) * TILE_SIZE,
             (entity.tile.y + 1) * TILE_SIZE,
-            label.text,
+            fitted.text,
             {
               fontFamily: LABEL_FONT_FAMILY,
               fontSize: `${fontSize}px`,
               fontStyle: 'bold',
-              color: LABEL_STYLE[label.tone].color,
-              backgroundColor: LABEL_STYLE[label.tone].backgroundColor,
+              color: LABEL_STYLE[fitted.tone].color,
+              backgroundColor: LABEL_STYLE[fitted.tone].backgroundColor,
               padding: {
-                x: Math.round(fontSize * labelPaddingEm(css)),
+                x: Math.round(fontSize * fitted.paddingEm),
                 y: Math.round(fontSize * 0.08),
               },
             },
           )
           .setOrigin(0.5, 1)
-          .setScale((css * ratio) / zoom / fontSize);
+          .setScale((fitted.fontSize * ratio) / zoom / fontSize);
       }
     }
 
