@@ -1431,10 +1431,6 @@ kbd {
     order: 2;
   }
 
-  .encounter[data-kind='combat'] [data-testid='combat-hit-chances'] {
-    order: 3;
-  }
-
   [data-testid='combat-hit-chances'],
   .encounter-actions kbd {
     display: none;
