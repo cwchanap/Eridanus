@@ -11,12 +11,7 @@ import {
   isLayoutFloor,
   isTileBlockedByEntity,
 } from '../../src/game/content';
-import {
-  hasRealLossChance,
-  previewCombat,
-  simulateFight,
-} from '../../src/game/combat';
-import { tileInDirection } from '../../src/game/geometry';
+import { hasRealLossChance, previewCombat } from '../../src/game/combat';
 import { dispatchInput } from '../../src/game/session';
 import { createInitialGameState } from '../../src/game/state';
 import type {
@@ -39,9 +34,9 @@ import {
   type Size,
 } from '../../src/phaser/camera';
 import {
+  LABEL_FONT_FAMILY,
   fightLabel,
   fitFightLabel,
-  type FightLabel,
 } from '../../src/phaser/labels';
 import { routeMoves } from '../helpers/route';
 import { fixRolls, savedGame } from './journey';
@@ -100,6 +95,35 @@ if (leatherVest.stat !== 'defense') {
 const heroWithVest: PlayerStats = {
   ...BASE,
   defense: BASE.defense + leatherVest.amount,
+};
+
+const foughtMiteFound = findEntityById('floor1-den-mite-1');
+if (foughtMiteFound?.kind !== 'enemy') {
+  throw new Error('floor1-den-mite-1 missing');
+}
+const foughtMite = foughtMiteFound;
+const flipMiteFound = findEntityById('floor1-den-mite-2');
+if (flipMiteFound?.kind !== 'enemy') {
+  throw new Error('floor1-den-mite-2 missing');
+}
+const flipMite = flipMiteFound;
+
+// Standing east of floor1-den-mite-1 keeps floor1-den-mite-2 on screen.
+// With every roll fixed at zero the fight costs one 10-HP answer, so HP
+// drops to 1 and the survivor's label flips from 10 to refused.
+const FIGHT_FLIP = {
+  mapId: 'floor1' as const,
+  seed: { x: foughtMite.tile.x + 1, y: foughtMite.tile.y },
+  bump: 'west' as const,
+  foe: foughtMite,
+  flip: flipMite,
+  pre: {
+    hp: 11,
+    attack: foughtMite.stats.defense + 10,
+    defense: Math.max(0, foughtMite.stats.attack - 10),
+    agility: 5,
+    gold: 0,
+  },
 };
 
 // --- Pure pins: the plan's numbers against the real content ---------------
@@ -200,8 +224,12 @@ type IndexedEnemy = {
   measuredRect?: Rect | null;
 };
 
+// CI asserts the geometry and throws the capture files away, so the
+// visual-audit PNG/JSON dumps are written only with LABEL_ARTIFACTS=1.
+const CAPTURE_ARTIFACTS = process.env.LABEL_ARTIFACTS === '1';
+
 type LabelIndexEntry = {
-  screenshot: string;
+  screenshot?: string;
   window: string;
   mapId: MapId;
   tile: Tile;
@@ -209,7 +237,7 @@ type LabelIndexEntry = {
   note?: string;
 } & (
   | { hero: PlayerStats }
-  // Mid-fight: no DOM read is atomic with the screenshot, so the entry
+  // Mid-fight: no DOM read is atomic with the visual capture, so the entry
   // carries the stats the replay started from, HP at the shot unknown.
   | { heroBeforeFight: PlayerStats; hpAtShot: null }
 );
@@ -448,32 +476,37 @@ async function measureTexts(
   page: Page,
   texts: { text: string; fontPx: number }[],
 ): Promise<{ w: number }[]> {
-  return page.evaluate(async (inputs) => {
-    await document.fonts.ready;
-    const ctx = document.createElement('canvas').getContext('2d')!;
-    return inputs.map(({ text, fontPx }) => {
-      ctx.font = `bold ${fontPx}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-      return { w: ctx.measureText(text).width };
-    });
-  }, texts);
+  return page.evaluate(
+    async ({ inputs, family }) => {
+      await document.fonts.ready;
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      return inputs.map(({ text, fontPx }) => {
+        ctx.font = `bold ${fontPx}px ${family}`;
+        return { w: ctx.measureText(text).width };
+      });
+    },
+    { inputs: texts, family: LABEL_FONT_FAMILY },
+  );
 }
 
-// The width of each text in em, measured with the same canvas probe
-// WorldScene measures labels with (`bold 100px system-ui, -apple-system,
-// "Segoe UI", sans-serif`).
+// The width of each text in em, measured with WorldScene's bold 100 px
+// LABEL_FONT_FAMILY probe.
 async function textEmProbe(
   page: Page,
   texts: string[],
 ): Promise<(text: string) => number> {
-  const pairs = await page.evaluate(async (labels) => {
-    await document.fonts.ready;
-    const ctx = document.createElement('canvas').getContext('2d')!;
-    ctx.font = 'bold 100px system-ui, -apple-system, "Segoe UI", sans-serif';
-    return labels.map((text): [string, number] => [
-      text,
-      ctx.measureText(text).width / 100,
-    ]);
-  }, texts);
+  const pairs = await page.evaluate(
+    async ({ labels, family }) => {
+      await document.fonts.ready;
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      ctx.font = `bold 100px ${family}`;
+      return labels.map((text): [string, number] => [
+        text,
+        ctx.measureText(text).width / 100,
+      ]);
+    },
+    { labels: texts, family: LABEL_FONT_FAMILY },
+  );
   const ems = new Map(pairs);
   return (text) => ems.get(text) ?? roughEm(text);
 }
@@ -493,7 +526,7 @@ async function capture(
   },
 ): Promise<LabelIndexEntry> {
   await page.locator('#game canvas').waitFor({ state: 'visible' });
-  await page.waitForTimeout(300);
+  if (CAPTURE_ARTIFACTS) await page.waitForTimeout(300);
   const view = page.viewportSize()!;
   // The labels' real width, measured with the same canvas probe WorldScene
   // measures with, so the projection matches what is drawn.
@@ -579,10 +612,14 @@ async function capture(
     ).toBeLessThanOrEqual(enemy.tileRect.y + enemy.tileRect.height + 1);
     enemy.measuredRect = measuredRect;
   });
-  const screenshot = testInfo.outputPath(opts.name);
-  await page.screenshot({ path: screenshot });
+  let screenshot: string | undefined;
+  if (CAPTURE_ARTIFACTS) {
+    const shot = testInfo.outputPath(opts.name);
+    await page.screenshot({ path: shot });
+    screenshot = path.basename(shot);
+  }
   const entry: LabelIndexEntry = {
-    screenshot: path.basename(screenshot),
+    ...(screenshot ? { screenshot } : {}),
     window: `${view.width}x${view.height}`,
     hero: opts.hero,
     mapId: opts.mapId,
@@ -618,113 +655,6 @@ async function walkLive(
   return session.game;
 }
 
-// The exact HP a fight costs when every blow lands (the rolls the page's
-// fixRolls pins), or null if the hero would not win it.
-function fixedRollCost(player: PlayerStats, foe: EnemyEntity): number | null {
-  const { blows, won } = simulateFight(player, foe.stats, () => 0);
-  if (!won) return null;
-  return player.hp - blows[blows.length - 1]!.heroHp;
-}
-
-// A tile whose label sits clear of the floating panels: between the top
-// panels and the message log, so the screenshot really shows it.
-function inFreeBand(rect: Rect, view: Size): boolean {
-  return (
-    rect.y >= hudTop(view.width, view.height) &&
-    rect.y + rect.height <= view.height - logStrip(view.width)
-  );
-}
-
-// A fight on floors 1–2 whose hero, built from the fought enemy (ATK =
-// defense + 10, DEF = attack − 10, HP = one above the fixed-roll cost),
-// leaves HP so low that a surviving enemy on screen reads differently
-// after the fight than before it. Found at test time over the real
-// content, so a retune that removes every such pair fails loudly here.
-function findFightFlip(): {
-  mapId: MapId;
-  seed: Tile;
-  bump: Direction;
-  foe: EnemyEntity;
-  pre: PlayerStats;
-  flipId: string;
-  flipPre: FightLabel;
-  flipPost: FightLabel;
-} {
-  const view: Size = { width: 1440, height: 900 };
-  const opposite: Record<Direction, Direction> = {
-    north: 'south',
-    south: 'north',
-    east: 'west',
-    west: 'east',
-  };
-  for (const mapId of ['floor1', 'floor2'] as const) {
-    for (const entity of MAPS[mapId].entities) {
-      if (entity.kind !== 'enemy') continue;
-      for (const side of ['north', 'south', 'east', 'west'] as const) {
-        const seed = tileInDirection(entity.tile, side);
-        const probe: PlayerStats = {
-          hp: 1_000_000,
-          attack: entity.stats.defense + 10,
-          defense: Math.max(0, entity.stats.attack - 10),
-          agility: 5,
-          gold: 0,
-        };
-        if (!previewCombat(probe, entity.stats).winnable) continue;
-        const cost = fixedRollCost(probe, entity);
-        if (cost === null || cost <= 0) continue;
-        const pre = { ...probe, hp: cost + 1 };
-        if (fixedRollCost(pre, entity) !== cost) continue;
-        if (
-          !isLayoutFloor(mapId, seed) ||
-          isTileBlockedByEntity(
-            { ...initial, mapId, tile: seed, player: pre },
-            seed,
-          )
-        )
-          continue;
-        const post = { ...pre, hp: 1 };
-        const flip = projectedLabels(view, seed, {
-          ...initial,
-          mapId,
-          tile: seed,
-          player: pre,
-        }).find((enemy) => {
-          if (enemy.id === entity.id || enemy.text === null) return false;
-          const other = findEntityById(enemy.id);
-          if (other?.kind !== 'enemy') return false;
-          if (
-            Math.max(
-              Math.abs(other.tile.x - seed.x),
-              Math.abs(other.tile.y - seed.y),
-            ) > 3
-          )
-            return false;
-          if (!enemy.visible || !enemy.labelRect) return false;
-          if (!inFreeBand(enemy.labelRect, view)) return false;
-          return (
-            JSON.stringify(labelOf(pre, other)) !==
-            JSON.stringify(labelOf(post, other))
-          );
-        });
-        if (!flip) continue;
-        const flipEnemy = findEntityById(flip.id);
-        if (flipEnemy?.kind !== 'enemy') continue;
-        return {
-          mapId,
-          seed,
-          bump: opposite[side],
-          foe: entity,
-          pre,
-          flipId: flip.id,
-          flipPre: labelOf(pre, flipEnemy),
-          flipPost: labelOf(post, flipEnemy),
-        };
-      }
-    }
-  }
-  throw new Error('no fight flips an on-screen label on floors 1–2');
-}
-
 // A Floor 3 tile the plan's hero can stand on with the East Warden's and
 // a refused enemy's LABEL BOX wholly inside `view`. The camera recentres
 // on the hero and the zoom differs per window, so each window searches
@@ -753,8 +683,6 @@ function findFloor3ParitySeed(view: Size): Tile {
 }
 
 test.describe('fight labels on the map', () => {
-  test.describe.configure({ mode: 'serial' });
-
   // The plan's headline reading, pinned once: acceptance 3 says the hero
   // (HP 139, ATK 37, DEF 35) reads `! 122` on the Core Guardian at every
   // window.
@@ -777,13 +705,14 @@ test.describe('fight labels on the map', () => {
     player,
   });
 
-  // Writes one window's index file: every screenshot with its expected
-  // labels, next to the screenshots, one file per test.
+  // Writes one window's index file when artifacts are enabled: every
+  // screenshot with its expected labels, next to them, one file per test.
   function writeIndex(
     testInfo: TestInfo,
     name: string,
     entries: LabelIndexEntry[],
   ): void {
+    if (!CAPTURE_ARTIFACTS) return;
     fs.writeFileSync(
       testInfo.outputPath(`labels-${name}.json`),
       JSON.stringify(entries, null, 2),
@@ -1047,20 +976,10 @@ test.describe('fight labels on the map', () => {
       note: 'same page as the bump; the sentry now reads 2',
     });
 
-    // Fight: HP only, so a surviving enemy on screen flips once the hero's
-    // HP drops. The fought enemy and the flipping one are found over the
-    // real content, with rolls pinned so the page replays the exact cost.
-    // The pair is pinned as literals: whatever the search finds must be
-    // this one, so a retune that moves the flip fails loudly here instead
-    // of silently re-finding another.
-    const fight = findFightFlip();
-    const flipEnemy = findEntityById(fight.flipId);
-    if (flipEnemy?.kind !== 'enemy') throw new Error('flip enemy missing');
-    expect(fight.mapId).toBe('floor1');
-    expect(fight.foe.id).toBe('floor1-den-mite-1');
-    expect(fight.flipId).toBe(FLIP.id);
-    expect(fight.flipPre).toEqual(FLIP.before);
-    expect(fight.flipPost).toEqual(FLIP.after);
+    // Fight: HP only, so the surviving den mite on screen flips once the
+    // pinned fight drops the hero to 1 HP.
+    const fight = FIGHT_FLIP;
+    const flipEnemy = fight.flip;
     const fightSave: GameState = {
       ...initial,
       mapId: fight.mapId,
@@ -1073,7 +992,7 @@ test.describe('fight labels on the map', () => {
       { width: 1440, height: 900 },
       fight.seed,
       fightSave,
-    ).find((enemy) => enemy.id === fight.flipId);
+    ).find((enemy) => enemy.id === fight.flip.id);
     expect(
       flipOnScreen?.visible,
       'flip enemy label inside the viewport before the fight',
@@ -1084,7 +1003,7 @@ test.describe('fight labels on the map', () => {
       mapId: fight.mapId,
       tile: fight.seed,
       save: fightSave,
-      targetId: fight.flipId,
+      targetId: fight.flip.id,
       note: 'floor1-den-mite-2 reads 10 (safe) before the fight on floor1-den-mite-1',
     });
 
@@ -1095,13 +1014,17 @@ test.describe('fight labels on the map', () => {
     await expect(battle).toBeVisible();
     // Mid-replay the scene still shows the pre-fight map, so the same
     // projection lists every on-screen enemy — with no label expected.
-    // No DOM read can be atomic with the screenshot, so the entry claims
-    // no point-in-time HP: it names the stats the replay started from
-    // and leaves the HP at the shot unknown.
-    const midFight = testInfo.outputPath('follow-5-mid-fight.png');
-    await page.screenshot({ path: midFight });
+    // No DOM read can be atomic with the visual capture, so the entry
+    // claims no point-in-time HP: it names the stats the replay started
+    // from and leaves the HP at the capture unknown.
+    let midFightShot: string | undefined;
+    if (CAPTURE_ARTIFACTS) {
+      const midFight = testInfo.outputPath('follow-5-mid-fight.png');
+      await page.screenshot({ path: midFight });
+      midFightShot = path.basename(midFight);
+    }
     entries.push({
-      screenshot: path.basename(midFight),
+      ...(midFightShot ? { screenshot: midFightShot } : {}),
       window: '1440x900',
       heroBeforeFight: fight.pre,
       hpAtShot: null,
@@ -1120,9 +1043,9 @@ test.describe('fight labels on the map', () => {
       'data-effect',
       'enemyDefeated',
     );
-    // The replay has ended: the shot of the restored labels happens now,
-    // before any key press can trigger another redraw, with only passive
-    // reads between the battle's end and the screenshot.
+    // The replay has ended: the capture of the restored labels happens
+    // now, before any key press can trigger another redraw, with only
+    // passive reads between the battle's end and the capture.
     const afterFight = (await savedGame(page)) as GameState;
     expect(afterFight.player.hp).toBe(1);
     expect(afterFight.defeatedEnemyIds).toContain(fight.foe.id);
@@ -1134,7 +1057,7 @@ test.describe('fight labels on the map', () => {
       mapId: fight.mapId,
       tile: fight.seed,
       save: afterFight,
-      targetId: fight.flipId,
+      targetId: fight.flip.id,
       note: 'same page as the fight; floor1-den-mite-2 now reads ✕ (refused)',
     });
 

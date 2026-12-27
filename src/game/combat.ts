@@ -242,8 +242,22 @@ type Bucket = { weight: bigint; rolls: number };
 
 type LivePosition = { position: FightPosition; weight: bigint; rolls: number };
 
-// Merges an equal position into a map, renormalizing the smaller roll
-// count up so the weights stay exact and comparable.
+// Adds a branch's weight to a bucket, rescaling both sides to the newer
+// roll count so exact weights stay comparable.
+function addWeight(
+  bucket: Bucket,
+  weight: bigint,
+  rolls: number,
+  scale: bigint,
+): void {
+  const top = Math.max(bucket.rolls, rolls);
+  bucket.weight =
+    bucket.weight * powRoll(scale, top - bucket.rolls) +
+    weight * powRoll(scale, top - rolls);
+  bucket.rolls = top;
+}
+
+// Merges an equal position into a map.
 function mergeLive(
   buckets: Map<string, LivePosition>,
   position: FightPosition,
@@ -257,11 +271,7 @@ function mergeLive(
     buckets.set(key, { position, weight, rolls });
     return;
   }
-  const top = Math.max(found.rolls, rolls);
-  found.weight =
-    found.weight * powRoll(scale, top - found.rolls) +
-    weight * powRoll(scale, top - rolls);
-  found.rolls = top;
+  addWeight(found, weight, rolls, scale);
 }
 
 // Is the chance still fighting under one in a trillion?
@@ -278,6 +288,15 @@ function negligible(
   return sum * NEGLIGIBLE < powRoll(scale, top);
 }
 
+type ForecastSpread = {
+  finishedWeight: bigint; // fights the enemy lost, scaled to topRolls
+  fallenWeight: bigint; // of those, those that reached the hero's HP
+  snappedWeight: bigint; // still fighting at the stop, scaled to topRolls
+  hpLoss: number; // mean damage, exact halves rounded up when damage is exact
+  topRolls: number;
+  scale: bigint; // the shared denominator of the fight's rolls
+};
+
 // Walks the description down every branch: level by level through the
 // round's rolls, merging equal positions by adding their chances. Ends
 // with the exact spread of damage the enemy deals before it falls (the
@@ -290,22 +309,7 @@ function forecastSpread(
   fight: Fight,
   heroHp: number,
   enemyHp: number,
-): {
-  finishedWeight: bigint; // fights the enemy lost, scaled to topRolls
-  fallenWeight: bigint; // of those, those that reached the hero's HP
-  damageWeight: bigint; // of those, weighted by the damage dealt
-  snappedWeight: bigint; // still fighting at the stop, scaled to topRolls
-  snappedDamageWeight: bigint; // of those, weighted by damage dealt so far
-  // Number-weighted damage sums for fractional HP and damage, scaled down
-  // by the same power of the roll scale as their matching weight totals.
-  damageWeightFloat: number;
-  snappedDamageWeightFloat: number;
-  finishedWeightFloat: number;
-  snappedWeightFloat: number;
-  exactDamage: boolean; // damageWeight is exact, not only the float sums
-  topRolls: number;
-  capped: boolean; // the stop was the round cap, not a negligible tail
-} {
+): ForecastSpread {
   const scale = fightRollScale(fight);
   const yeses = new Map<number, bigint>();
   const yesOf = (roll: FightRoll): bigint => {
@@ -321,7 +325,7 @@ function forecastSpread(
   // hero-lost share is merged apart: float HP subtraction can leave a hair
   // of HP while initialHp − remainingHp rounds back to the initial HP.
   const fallen = new Map<number, Bucket>();
-  const heroLost = new Map<null, Bucket>();
+  let heroLost: Bucket | null = null;
   const start: FightPosition = {
     phase: fight.firstStrike ? 'open' : 'hero',
     round: fight.firstStrike ? -1 : 0,
@@ -358,8 +362,10 @@ function forecastSpread(
           if (roll.by === 'hero' && next.enemyHp === 0) {
             const rolls = entry.rolls + 1;
             mergeBucket(fallen, heroHp - next.heroHp, weight, rolls, scale);
-            if (next.heroHp <= 0)
-              mergeBucket(heroLost, null, weight, rolls, scale);
+            if (next.heroHp <= 0) {
+              if (heroLost) addWeight(heroLost, weight, rolls, scale);
+              else heroLost = { weight, rolls };
+            }
           } else if (next.round > round) {
             mergeLive(openings, next, weight, entry.rolls + 1, scale);
           } else {
@@ -386,8 +392,8 @@ function forecastSpread(
   // Float damage means only need the weights' ratios. Shift them down
   // together before Number, as toFraction does, so the big exact integers
   // do not overflow; the numerator and denominator keep the same scale.
-  const shrink = pow(Math.max(0, topRolls - 25));
-  const weightFloat = (weight: bigint): number => Number(weight / shrink);
+  const weightFloat = (weight: bigint): number =>
+    Number(weight / pow(Math.max(0, topRolls - 25)));
   let finishedWeight = 0n;
   let fallenWeight = 0n;
   let damageWeight = 0n;
@@ -395,14 +401,17 @@ function forecastSpread(
   let damageWeightFloat = 0;
   for (const [damage, bucket] of fallen) {
     const scaled = bucket.weight * pow(topRolls - bucket.rolls);
-    const scaledFloat = weightFloat(scaled);
     finishedWeight += scaled;
-    finishedWeightFloat += scaledFloat;
-    damageWeightFloat += scaledFloat * damage;
-    if (exactDamage) damageWeight += scaled * BigInt(Math.round(damage));
+    if (exactDamage) {
+      damageWeight += scaled * BigInt(Math.round(damage));
+    } else {
+      const scaledFloat = weightFloat(scaled);
+      finishedWeightFloat += scaledFloat;
+      damageWeightFloat += scaledFloat * damage;
+    }
   }
-  for (const bucket of heroLost.values())
-    fallenWeight += bucket.weight * pow(topRolls - bucket.rolls);
+  if (heroLost)
+    fallenWeight += heroLost.weight * pow(topRolls - heroLost.rolls);
   let snappedWeight = 0n;
   let snappedDamageWeight = 0n;
   let snappedWeightFloat = 0;
@@ -410,25 +419,35 @@ function forecastSpread(
   for (const entry of frontier.values()) {
     const damage = heroHp - entry.position.heroHp;
     const scaled = entry.weight * pow(topRolls - entry.rolls);
-    const scaledFloat = weightFloat(scaled);
     snappedWeight += scaled;
-    snappedWeightFloat += scaledFloat;
-    snappedDamageWeightFloat += scaledFloat * damage;
-    if (exactDamage) snappedDamageWeight += scaled * BigInt(Math.round(damage));
+    if (exactDamage) {
+      snappedDamageWeight += scaled * BigInt(Math.round(damage));
+    } else {
+      const scaledFloat = weightFloat(scaled);
+      snappedWeightFloat += scaledFloat;
+      snappedDamageWeightFloat += scaledFloat * damage;
+    }
   }
+  const capped = round >= MAX_ROUNDS;
+  const meanWeight = capped ? finishedWeight + snappedWeight : finishedWeight;
+  const hpLoss = exactDamage
+    ? Number(
+        (2n * (damageWeight + snappedDamageWeight) + meanWeight) /
+          (2n * meanWeight),
+      )
+    : Math.round(
+        (damageWeightFloat + snappedDamageWeightFloat) /
+          (capped
+            ? finishedWeightFloat + snappedWeightFloat
+            : finishedWeightFloat),
+      );
   return {
     finishedWeight,
     fallenWeight,
-    damageWeight,
     snappedWeight,
-    snappedDamageWeight,
-    damageWeightFloat,
-    snappedDamageWeightFloat,
-    finishedWeightFloat,
-    snappedWeightFloat,
-    exactDamage,
+    hpLoss,
     topRolls,
-    capped: round >= MAX_ROUNDS,
+    scale,
   };
 }
 
@@ -446,11 +465,7 @@ function mergeBucket<K>(
     buckets.set(key, { weight, rolls });
     return;
   }
-  const top = Math.max(found.rolls, rolls);
-  found.weight =
-    found.weight * powRoll(scale, top - found.rolls) +
-    weight * powRoll(scale, top - rolls);
-  found.rolls = top;
+  addWeight(found, weight, rolls, scale);
 }
 
 // A weight ratio as a plain number. The exact weights outrun Number long
@@ -501,31 +516,18 @@ export function previewCombat(
   // exact integer weights preserve exact-half rounding; fractional ones
   // use the float-weighted mean, where such exactness is meaningless.
   const spread = forecastSpread(fight, player.hp, enemy.hp);
-  const meanWeight = spread.capped
-    ? spread.finishedWeight + spread.snappedWeight
-    : spread.finishedWeight;
-  const hpLoss = spread.exactDamage
-    ? Number(
-        (2n * (spread.damageWeight + spread.snappedDamageWeight) + meanWeight) /
-          (2n * meanWeight),
-      )
-    : Math.round(
-        (spread.damageWeightFloat + spread.snappedDamageWeightFloat) /
-          (spread.capped
-            ? spread.finishedWeightFloat + spread.snappedWeightFloat
-            : spread.finishedWeightFloat),
-      );
-  if (hpLoss >= player.hp) return { winnable: false, reason: 'combat-lethal' };
+  if (spread.hpLoss >= player.hp)
+    return { winnable: false, reason: 'combat-lethal' };
   const lossChance = toFraction(
     spread.fallenWeight + spread.snappedWeight,
     spread.finishedWeight + spread.snappedWeight,
     spread.topRolls,
-    fightRollScale(fight),
+    spread.scale,
   );
   return {
     winnable: true,
     hitsNeeded: Math.ceil(enemy.hp / fight.heroDamage),
-    hpLoss,
+    hpLoss: spread.hpLoss,
     heroHit: fight.heroHit,
     enemyHit: fight.enemyHit,
     lossChance,
