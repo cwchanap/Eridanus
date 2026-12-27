@@ -99,9 +99,8 @@ const DESKTOP_FONT_CSS = 16;
 // Labels never drop below this while the tile has room for one (the
 // mockups' small-window caption); smaller tiles get the square-root size.
 const MIN_LABEL_CSS = 11;
-// The box's side padding as a share of the tile (MEASUREMENTS.md: the
-// padding scales with the tile — the desktop's fixed 7 px would not fit
-// the small windows' boxes).
+// The box's side padding as a share of the tile: the desktop's fixed 7 px
+// would not fit the small windows' boxes, so padding scales with the tile.
 const PAD_X_FRACTION = 0.073;
 // The box's top/bottom padding as a share of the tile.
 const PAD_Y_FRACTION = 0.0625;
