@@ -1461,7 +1461,7 @@ kbd {
   .encounter[data-kind='combat'] .encounter-chance {
     display: block;
     width: fit-content;
-    margin: 2px 0 0;
+    margin: 1px 0 0;
   }
 }
 
@@ -1568,10 +1568,11 @@ kbd {
   }
 
   /* Short landscape: the chip stays inline on the cost line, right after
-     the HP loss, and never wraps mid-label. */
+     the HP loss (the word space is the whole gap — margin-left 0, as in
+     the mockup's cascade), and never wraps mid-label. */
   .encounter[data-kind='combat'] .encounter-chance {
     display: inline-block;
-    margin-left: 6px;
+    margin-left: 0;
     white-space: nowrap;
   }
 }
