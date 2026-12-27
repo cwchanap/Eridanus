@@ -106,6 +106,14 @@ describe('fitLabel', () => {
       9,
     );
     expect(fit.fontSize + 2 * fit.padY).toBe(22);
+    // The mockup's min-width: the two-digit box is text-limited but the
+    // one-digit box holds the 30 px floor exactly.
+    expect(fit.width).toBeCloseTo(31.936, 9);
+    expect(fit.width).toBeGreaterThanOrEqual(30);
+    const one = fitLabel('5', tileZoom(96, 1), 1, MEASURED_EM['5']);
+    expect(one.width).toBe(30);
+    // Desktop ink is warm; below 16 px it turns plain white.
+    expect(fit.color).toBe('#fff4d8');
   });
 
   it('holds the 11 px floor on the 44.4 px tile of 400×844', () => {
@@ -113,6 +121,31 @@ describe('fitLabel', () => {
     expect(fit.fontSize).toBe(11);
     expect(fit.padY).toBeCloseTo(2.775, 9);
     expect(fit.fontSize + 2 * fit.padY).toBeCloseTo(16.55, 9);
+    // The mockup's boxes there: one-digit ≈ 13.9 (the 0.3125 minimum),
+    // two-digit 18.8 (text + 2×padX, text-limited).
+    expect(fit.width).toBeCloseTo(18.8024, 6);
+    const one = fitLabel('5', tileZoom(44.4, 2), 2, MEASURED_EM['5']);
+    expect(one.width).toBeCloseTo(13.875, 6);
+    expect(one.color).toBe('#ffffff');
+  });
+
+  it('fits ! 122 on a 16.1 px tile at the scaled edge', () => {
+    const tileCss = 16.1;
+    const edge = Math.min(1, 0.04 * tileCss);
+    const fit = fitLabel(
+      '! 122',
+      tileZoom(tileCss, 1),
+      1,
+      MEASURED_EM['! 122'],
+    );
+    // Width-limited: the box fills exactly the edged tile (the ruling's
+    // ≈5.6 px / ≈15.1 px box, to the formula's exact output).
+    expect(fit.fontSize).toBeCloseTo(5.51, 1);
+    expect(fit.width).toBeCloseTo(14.81, 1);
+    expect(fit.width).toBeLessThanOrEqual(tileCss - 2 * edge + 1e-9);
+    expect(fit.width).toBeGreaterThanOrEqual(0.3125 * tileCss);
+    // Below 16 px every ink is plain white, risky included.
+    expect(fit.color).toBe('#ffffff');
   });
 
   it('follows the square root on the 16.14 px tile of 683×325', () => {
@@ -130,16 +163,17 @@ describe('fitLabel', () => {
     expect(wide.fontSize).toBeLessThan(fit.fontSize);
     expect(
       wide.fontSize * MEASURED_EM['! 388'] + 2 * wide.padX,
-    ).toBeLessThanOrEqual(tileCss - 2 + 1e-9);
+    ).toBeLessThanOrEqual(tileCss - 2 * Math.min(1, 0.04 * tileCss) + 1e-9);
     expect(wide.fontSize + 2 * wide.padY).toBeLessThanOrEqual(
-      tileCss - 2 + 1e-9,
+      tileCss - 2 * Math.min(1, 0.04 * tileCss) + 1e-9,
     );
   });
 
   it('keeps every fitted label inside its tile, at every width and size', () => {
     // textEm 0.6…2.4 in 0.05 steps × tileCss 12…100 in 0.5 steps × DPR
     // 1, 1.1, 2: the box (fontSize*textEm + 2*padX by fontSize + 2*padY)
-    // sits inside tileCss − 2*EDGE (EDGE_CSS = 1) on both axes, and the
+    // sits inside tileCss − 2*edge (edge = min(1, 0.04 × tileCss)) on
+    // both axes, and the
     // size stays at the 11 px floor whenever the tile has room for it —
     // an 11 px box that fits and takes at most half the edged tile.
     for (let e = 12; e <= 48; e++) {
@@ -147,19 +181,30 @@ describe('fitLabel', () => {
       for (let t = 24; t <= 200; t++) {
         const tileCss = t * 0.5;
         for (const ratio of [1, 1.1, 2]) {
-          const { fontSize, padX, padY } = fitLabel(
+          const { fontSize, padX, padY, width } = fitLabel(
             '7',
             (tileCss * ratio) / TILE_SIZE,
             ratio,
             textEm,
           );
+          // The edge margin scales with the tile (min(1, 0.04 × tile)).
+          const edge = Math.min(1, 0.04 * tileCss);
           expect(fontSize * textEm + 2 * padX).toBeLessThanOrEqual(
-            tileCss - 2 + 1e-9,
+            tileCss - 2 * edge + 1e-9,
           );
-          expect(fontSize + 2 * padY).toBeLessThanOrEqual(tileCss - 2 + 1e-9);
+          expect(fontSize + 2 * padY).toBeLessThanOrEqual(
+            tileCss - 2 * edge + 1e-9,
+          );
+          // The reported box: at least the mockup's 0.3125 minimum, never
+          // past the edged tile, never narrower than its own text.
+          expect(width).toBeGreaterThanOrEqual(0.3125 * tileCss - 1e-9);
+          expect(width).toBeLessThanOrEqual(tileCss - 2 * edge + 1e-9);
+          expect(width).toBeGreaterThanOrEqual(
+            fontSize * textEm + 2 * padX - 1e-9,
+          );
           if (
-            2 * (11 + 2 * padY) <= tileCss - 2 + 1e-9 &&
-            11 * textEm + 2 * padX <= tileCss - 2 + 1e-9
+            2 * (11 + 2 * padY) <= tileCss - 2 * edge + 1e-9 &&
+            11 * textEm + 2 * padX <= tileCss - 2 * edge + 1e-9
           ) {
             expect(fontSize).toBeGreaterThanOrEqual(11 - 1e-9);
           }
@@ -182,5 +227,35 @@ describe('fitFightLabel', () => {
       expect(fitted.tone).toBe('risky');
       expect(fitted.radius).toBeGreaterThan(0);
     }
+  });
+
+  it('reports the text colour by tone and size', () => {
+    // Safe ink is warm at the desktop's 16 px and plain white below it.
+    expect(
+      fitFightLabel({ text: '5', tone: 'safe' }, tileZoom(96, 1), 1, emOf)
+        .color,
+    ).toBe('#fff4d8');
+    expect(
+      fitFightLabel({ text: '5', tone: 'safe' }, tileZoom(44.4, 2), 2, emOf)
+        .color,
+    ).toBe('#ffffff');
+    // Risky shouts white on red at every size; refused stays salmon.
+    expect(
+      fitFightLabel({ text: '! 122', tone: 'risky' }, tileZoom(96, 1), 1, emOf)
+        .color,
+    ).toBe('#ffffff');
+    expect(
+      fitFightLabel({ text: '✕', tone: 'refused' }, tileZoom(44.4, 2), 2, emOf)
+        .color,
+    ).toBe('#ff8a7a');
+    // The reported width carries the mockup's minimum: a refused ✕ at
+    // 96 px is far narrower than 30 px, so the box holds 30.
+    const refused = fitFightLabel(
+      { text: '✕', tone: 'refused' },
+      tileZoom(96, 1),
+      1,
+      emOf,
+    );
+    expect(refused.width).toBe(30);
   });
 });

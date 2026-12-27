@@ -62,6 +62,29 @@ function textEm(text: string): number {
   return labelMeasure.measureText(text).width / 100;
 }
 
+// The same scratch context also reads the text's ink box and font box
+// (em, from the 100 px probe), so the label can hang by its ink; the
+// constants cover contexts without a canvas (unit tests).
+function textInk(text: string): {
+  ascent: number;
+  descent: number;
+  fontAscent: number;
+  fontDescent: number;
+} {
+  if (labelMeasure === undefined)
+    labelMeasure = document.createElement('canvas').getContext('2d');
+  if (!labelMeasure)
+    return { ascent: 0.72, descent: 0, fontAscent: 0.9, fontDescent: 0.22 };
+  labelMeasure.font = `bold 100px ${LABEL_FONT_FAMILY}`;
+  const metrics = labelMeasure.measureText(text);
+  return {
+    ascent: metrics.actualBoundingBoxAscent / 100,
+    descent: metrics.actualBoundingBoxDescent / 100,
+    fontAscent: metrics.fontBoundingBoxAscent / 100,
+    fontDescent: metrics.fontBoundingBoxDescent / 100,
+  };
+}
+
 export type WorldSceneDeps = {
   getSession: () => SessionState;
   // Whether the message box shows something Enter/Escape can close.
@@ -403,9 +426,7 @@ export class WorldScene extends Phaser.Scene {
         const toWorld = (css: number) => (css * ratio) / zoom;
         const centre = (entity.tile.x + 0.5) * TILE_SIZE;
         const bottom = (entity.tile.y + 1) * TILE_SIZE;
-        const width = toWorld(
-          fitted.fontSize * textEm(fitted.text) + 2 * fitted.padX,
-        );
+        const width = toWorld(fitted.width);
         const height = toWorld(fitted.fontSize + 2 * fitted.padY);
         const style = LABEL_STYLE[fitted.tone];
         boxes.fillStyle(style.box, style.boxAlpha);
@@ -419,15 +440,29 @@ export class WorldScene extends Phaser.Scene {
         // Created at the camera's resolution and scaled back, so the text
         // stays crisp at any zoom (as the damage number below).
         const fontSize = Math.max(1, Math.round(fitted.fontSize * ratio));
-        this.add
+        const ink = textInk(fitted.text);
+        const text = this.add
           .text(centre, bottom, fitted.text, {
             fontFamily: LABEL_FONT_FAMILY,
             fontSize: `${fontSize}px`,
             fontStyle: 'bold',
-            color: style.color,
+            color: fitted.color,
+            // Hand Phaser our own font-box metrics, so its texture puts
+            // the baseline exactly where the arithmetic below reads it.
+            metrics: {
+              ascent: ink.fontAscent * fontSize,
+              descent: ink.fontDescent * fontSize,
+              fontSize: (ink.fontAscent + ink.fontDescent) * fontSize,
+            },
           })
-          .setOrigin(0.5, 1)
+          .setOrigin(0.5, 0)
           .setScale((fitted.fontSize * ratio) / zoom / fontSize);
+        // The ink, not Phaser's line box, hangs the text: the baseline sits ink.fontAscent / (ink.fontAscent + ink.fontDescent) of Phaser's own texture height below its top, and the ink's centre sits (ascent − descent) / 2 em above that baseline, so origin (0.5, 0) drops the texture this far above the box's vertical centre.
+        const inkCentreCss =
+          ((text.height * fitted.fontSize) / fontSize) *
+            (ink.fontAscent / (ink.fontAscent + ink.fontDescent)) -
+          ((ink.ascent - ink.descent) / 2) * fitted.fontSize;
+        text.y = bottom - height / 2 - toWorld(inkCentreCss);
       }
     }
 

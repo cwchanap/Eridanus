@@ -9,17 +9,33 @@ export type FightLabel = Readonly<{
   tone: 'safe' | 'risky' | 'refused';
 }>;
 
-// The mockups' palette, as data WorldScene draws from: `color` styles the
-// Phaser Text, `box`/`boxAlpha` fill its rounded rectangle — safe is warm
-// white on translucent dark, risky shouts white on opaque red, refused is
-// salmon on the same translucent dark.
+// The mockups' palette, as data WorldScene draws from: `box`/`boxAlpha`
+// fill the rounded rectangle — safe sits on translucent dark, risky on
+// opaque red, refused on the same translucent dark. The ink colour is
+// not here: it depends on the fitted size, so `fitLabel`/`fitFightLabel`
+// report it (`color`) by `labelColor`'s rule.
 export const LABEL_STYLE: Readonly<
-  Record<FightLabel['tone'], { color: string; box: number; boxAlpha: number }>
+  Record<FightLabel['tone'], { box: number; boxAlpha: number }>
 > = {
-  safe: { color: '#fff4d8', box: 0x080b14, boxAlpha: 0.86 },
-  risky: { color: '#ffffff', box: 0x8c2a1c, boxAlpha: 1 },
-  refused: { color: '#ff8a7a', box: 0x080b14, boxAlpha: 0.86 },
+  safe: { box: 0x080b14, boxAlpha: 0.86 },
+  risky: { box: 0x8c2a1c, boxAlpha: 1 },
+  refused: { box: 0x080b14, boxAlpha: 0.86 },
 };
+
+// The mockups' ink colours: safe text is warm white on the desktop's
+// 16 px labels and plain white once a label drops below 16 px (both
+// mockup pictures say so); risky shouts white on the red box at every
+// size; refused stays salmon.
+export function labelColor(tone: FightLabel['tone'], fontSize: number): string {
+  switch (tone) {
+    case 'safe':
+      return fontSize < 16 ? '#ffffff' : '#fff4d8';
+    case 'risky':
+      return '#ffffff';
+    case 'refused':
+      return '#ff8a7a';
+  }
+}
 
 // The mockups' desktop tile: every label size scales down from it by
 // sqrt(tileCss / 96).
@@ -41,8 +57,14 @@ const RADIUS_FRACTION = 0.052;
 // top/bottom and rounds 5 px corners at the 96 px tile.
 const MAX_PAD_Y_CSS = 3;
 const MAX_RADIUS_CSS = 5;
-// The margin kept clear of the tile's edge on each side, in CSS px.
-const EDGE_CSS = 1;
+// The mockups' minimum box width as a share of the tile (the CSS
+// min-width:30px at the 96 px tile): a one-digit box keeps it even where
+// its text is narrower, and the text stays centred in the box.
+const MIN_WIDTH_FRACTION = 0.3125;
+// The margin kept clear of the tile's edge on each side scales with the
+// tile (1 px from 25 px tiles up, thinner below).
+const EDGE_FRACTION = 0.04;
+const MAX_EDGE_CSS = 1;
 
 // What the label says: the forecast's expected loss, with `!` when losing
 // is a real chance (the same check the prompt's warning uses, so they
@@ -54,41 +76,66 @@ export function fightLabel(preview: CombatPreview): FightLabel {
   return { text: `${preview.hpLoss}`, tone: 'safe' };
 }
 
-// The size a label fits its tile at, with the padding and radius of the
-// box that was sized — the scene draws both, so the box it draws is the
-// box that was sized. The font scales with the square root of the tile
-// from the desktop's 16 px at 96 px, holds an 11 px floor while the tile
-// has room for one, and shrinks to fit only when it would not: the box
-// (fontSize*textEm + 2*padX wide, fontSize + 2*padY tall) stays inside
-// the edged tile on both axes, at every size — reproducing the mockups:
-// 16 px at 96 px tiles, 11 px at 44.4 px, ≈6.6 px at 16.1 px. `textEm`
-// is the text's own advance width in em, measured in the browser.
+// The size a label fits its tile at, with the padding, radius, box width
+// and ink colour of the label that was sized — the scene draws all of
+// them, so the box it draws is the box that was sized. The font scales
+// with the square root of the tile from the desktop's 16 px at 96 px,
+// holds an 11 px floor while the tile has room for one, and shrinks to
+// fit only when it would not: the box (max(minWidth, fontSize*textEm +
+// 2*padX) wide, fontSize + 2*padY tall) stays inside the edged tile on
+// both axes, at every size — reproducing the mockups: 16 px at 96 px
+// tiles, 11 px at 44.4 px, ≈6.6 px at 16.1 px. `textEm` is the text's
+// own advance width in em, measured in the browser. `width` carries the
+// mockups' minimum: max(0.3125 × tile, text + padding), text centred.
+// `color` is the safe ink at the fitted size (`labelColor`); the
+// tone-blind `fitLabel` cannot know a label's tone, so `fitFightLabel`
+// re-tones it.
 export function fitLabel(
   text: string,
   zoom: number,
   pixelRatio: number,
   textEm: number,
-): { fontSize: number; padX: number; padY: number; radius: number } {
+): {
+  fontSize: number;
+  padX: number;
+  padY: number;
+  radius: number;
+  width: number;
+  color: string;
+} {
   const tileCss = (TILE_SIZE * zoom) / pixelRatio;
+  const edge = Math.min(MAX_EDGE_CSS, EDGE_FRACTION * tileCss);
   const padX = PAD_X_FRACTION * tileCss;
   const padY = Math.min(MAX_PAD_Y_CSS, PAD_Y_FRACTION * tileCss);
   const radius = Math.min(MAX_RADIUS_CSS, RADIUS_FRACTION * tileCss);
-  const fitWidth = (tileCss - 2 * EDGE_CSS - 2 * padX) / textEm;
-  const fitHeight = tileCss - 2 * EDGE_CSS - 2 * padY;
+  const fitWidth = (tileCss - 2 * edge - 2 * padX) / textEm;
+  const fitHeight = tileCss - 2 * edge - 2 * padY;
   const scaled = DESKTOP_FONT_CSS * Math.sqrt(tileCss / DESKTOP_TILE_CSS);
   // The 11 px floor holds only while an 11 px box still fits half the
   // edged tile; below that the floor would swamp the tile and the
   // square-root size stands alone (the mockups' ≈6.5 px on 16 px tiles).
   const floor =
-    2 * (MIN_LABEL_CSS + 2 * padY) <= tileCss - 2 * EDGE_CSS
+    2 * (MIN_LABEL_CSS + 2 * padY) <= tileCss - 2 * edge
       ? Math.max(scaled, MIN_LABEL_CSS)
       : scaled;
   const fontSize = Math.min(floor, fitWidth, fitHeight);
-  return { fontSize, padX, padY, radius };
+  const width = Math.max(
+    MIN_WIDTH_FRACTION * tileCss,
+    fontSize * textEm + 2 * padX,
+  );
+  return {
+    fontSize,
+    padX,
+    padY,
+    radius,
+    width,
+    color: labelColor('safe', fontSize),
+  };
 }
 
 // What the scene draws for a label: `fitLabel` on its exact text — the
-// space in `! 388` stays, whatever the tile.
+// space in `! 388` stays, whatever the tile — with the ink re-toned for
+// the label's own tone at the fitted size.
 export function fitFightLabel(
   label: FightLabel,
   zoom: number,
@@ -101,10 +148,14 @@ export function fitFightLabel(
   padX: number;
   padY: number;
   radius: number;
+  width: number;
+  color: string;
 } {
+  const fit = fitLabel(label.text, zoom, pixelRatio, textEm(label.text));
   return {
     text: label.text,
     tone: label.tone,
-    ...fitLabel(label.text, zoom, pixelRatio, textEm(label.text)),
+    ...fit,
+    color: labelColor(label.tone, fit.fontSize),
   };
 }

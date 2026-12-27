@@ -530,9 +530,15 @@ async function capture(
     // the label's CSS size, inside the box paddings the scene draws (all
     // CSS px straight from `fitFightLabel`); the box's height is the
     // font size plus the paddings, and its corners round by `radius`.
+    // Mirrors labels.ts's box: the mockups' 0.3125 minimum width, and an
+    // edge margin of min(1, 0.04 × tile) on every side.
     const fontPx = Math.max(1, Math.round(enemy.fontSizeCss! * ratio));
-    const width =
-      (metrics[i]!.w / fontPx) * enemy.fontSizeCss! + 2 * enemy.padX!;
+    const tileCss = enemy.tileRect.width;
+    const edge = Math.min(1, 0.04 * tileCss);
+    const width = Math.max(
+      0.3125 * tileCss,
+      (metrics[i]!.w / fontPx) * enemy.fontSizeCss! + 2 * enemy.padX!,
+    );
     const height = enemy.fontSizeCss! + 2 * enemy.padY!;
     const measuredRect = {
       x: enemy.tileRect.x + enemy.tileRect.width / 2 - width / 2,
@@ -541,16 +547,21 @@ async function capture(
       height,
     };
     const what = `${enemy.id} measured "${enemy.text}" (${width.toFixed(1)}x${height.toFixed(1)} css px in a ${enemy.tileRect.width.toFixed(0)} px tile)`;
-    // The box's SIZE must sit inside the tile: ±0.1 px, tighter than the
-    // position edges below, so a slow leak cannot hide here.
+    // The box's SIZE must sit inside the tile, clear of the scaled edge:
+    // ±0.1 px, tighter than the position edges below, so a slow leak
+    // cannot hide here — and it never falls under the minimum width.
     expect(
       measuredRect.width,
       `${what}: measured width inside the tile`,
-    ).toBeLessThanOrEqual(enemy.tileRect.width + 0.1);
+    ).toBeLessThanOrEqual(tileCss - 2 * edge + 0.1);
+    expect(
+      measuredRect.width,
+      `${what}: measured width at least the minimum`,
+    ).toBeGreaterThanOrEqual(0.3125 * tileCss - 0.1);
     expect(
       measuredRect.height,
       `${what}: measured height inside the tile`,
-    ).toBeLessThanOrEqual(enemy.tileRect.height + 0.1);
+    ).toBeLessThanOrEqual(tileCss - 2 * edge + 0.1);
     expect(
       measuredRect.x,
       `${what}: measured left edge`,
