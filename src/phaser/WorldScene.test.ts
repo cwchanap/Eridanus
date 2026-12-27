@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from 'vitest';
+import { previewCombat } from '../game/combat';
+import { getActiveEntities } from '../game/content';
 import { createInitialGameState } from '../game/state';
-import type { SessionState } from '../game/types';
+import type { EnemyEntity, SessionState } from '../game/types';
 import { TILE_SIZE, resolvePlayerAsset } from './assets';
-import { WorldScene } from './WorldScene';
+import { LABEL_FONT_FAMILY, fightLabel } from './labels';
+import { WorldScene, type Strike } from './WorldScene';
 
 // Phaser needs a real canvas, so the scene draws on stand-ins that only
 // remember what each image shows and where.
@@ -29,7 +32,80 @@ class FakeImage {
   setOrigin = () => this;
   setScale = () => this;
   setDisplaySize = () => this;
+  setTint = () => this;
+  setTintMode = () => this;
+  clearTint = () => this;
+  setAlpha = () => this;
 }
+
+class FakeText {
+  readonly createdY: number;
+  height = 20;
+  constructor(
+    public x: number,
+    public y: number,
+    public text: string,
+    public style: { fontFamily?: string },
+  ) {
+    this.createdY = y;
+  }
+  setOrigin = () => this;
+  setScale = () => this;
+  setPosition = () => this;
+  setAlpha = () => this;
+}
+
+class FakeGraphics {
+  readonly roundedRects: number[][] = [];
+  fillStyle(): this {
+    return this;
+  }
+  fillRect(): this {
+    return this;
+  }
+  fillRoundedRect(...args: number[]): this {
+    this.roundedRects.push(args);
+    return this;
+  }
+}
+
+const stubScene = (scene: WorldScene) => {
+  const images: FakeImage[] = [];
+  const texts: FakeText[] = [];
+  const graphics: FakeGraphics[] = [];
+  Object.assign(scene, {
+    time: { now: 0 },
+    scale: { on: vi.fn() },
+    children: { removeAll: vi.fn(), bringToTop: vi.fn() },
+    cameras: {
+      main: { width: 800, height: 600, setZoom: vi.fn(), centerOn: vi.fn() },
+    },
+    add: {
+      graphics: () => {
+        const box = new FakeGraphics();
+        graphics.push(box);
+        return box;
+      },
+      image: (x: number, y: number, key: string) => {
+        const image = new FakeImage(x, y, key);
+        images.push(image);
+        return image;
+      },
+      rectangle: () => ({ setStrokeStyle: vi.fn() }),
+      text: (
+        x: number,
+        y: number,
+        value: string,
+        style: { fontFamily?: string },
+      ) => {
+        const text = new FakeText(x, y, value, style);
+        texts.push(text);
+        return text;
+      },
+    },
+  });
+  return { images, texts, graphics };
+};
 
 it('starts a new run standing south at the start, one step from the old hero', () => {
   const start = createInitialGameState();
@@ -45,23 +121,7 @@ it('starts a new run standing south at the start, one step from the old hero', (
     onMenu: vi.fn(),
     getStrike: () => null,
   });
-  const images: FakeImage[] = [];
-  Object.assign(scene, {
-    time: { now: 0 },
-    scale: { on: vi.fn() },
-    children: { removeAll: vi.fn(), bringToTop: vi.fn() },
-    cameras: {
-      main: { width: 800, height: 600, setZoom: vi.fn(), centerOn: vi.fn() },
-    },
-    add: {
-      graphics: () => ({ fillStyle: vi.fn(), fillRect: vi.fn() }),
-      image: (x: number, y: number, key: string) => {
-        const image = new FakeImage(x, y, key);
-        images.push(image);
-        return image;
-      },
-    },
-  });
+  const { images } = stubScene(scene);
   // The hero is drawn last. Sprites may be mid-hop, so only x tells a slide.
   const hero = () => {
     const { x, key } = images.at(-1)!;
@@ -79,4 +139,76 @@ it('starts a new run standing south at the start, one step from the old hero', (
   session = { game: start, pending: null };
   scene.startOver();
   expect(hero()).toEqual(fresh);
+});
+
+it('draws a fight-cost label at every living enemy’s tile', () => {
+  const state = {
+    ...createInitialGameState(),
+    mapId: 'floor1' as const,
+    tile: { x: 12, y: 15 },
+  };
+  const scene = new WorldScene({
+    getSession: () => ({ game: state, pending: null }),
+    hasMessage: () => false,
+    onInput: vi.fn(),
+    onMenu: vi.fn(),
+    getStrike: () => null,
+  });
+  const { texts, graphics } = stubScene(scene);
+
+  scene.create();
+
+  const enemies = getActiveEntities(state).filter(
+    (entity): entity is EnemyEntity => entity.kind === 'enemy',
+  );
+  const labels = texts.filter(
+    (text) => text.style.fontFamily === LABEL_FONT_FAMILY,
+  );
+  expect(labels).toHaveLength(enemies.length);
+  expect(graphics.flatMap((box) => box.roundedRects)).toHaveLength(
+    enemies.length,
+  );
+  for (const enemy of enemies) {
+    const centre = (enemy.tile.x + 0.5) * TILE_SIZE;
+    const bottom = (enemy.tile.y + 1) * TILE_SIZE;
+    const label = labels.find(
+      (text) => text.x === centre && text.createdY === bottom,
+    );
+    expect(label?.text, enemy.id).toBe(
+      fightLabel(previewCombat(state.player, enemy.stats)).text,
+    );
+    expect(label?.y ?? bottom, enemy.id).toBeLessThan(bottom);
+  }
+});
+
+it('hides fight-cost labels while a fight plays', () => {
+  const state = {
+    ...createInitialGameState(),
+    mapId: 'floor1' as const,
+    tile: { x: 12, y: 15 },
+  };
+  const strike: Strike = {
+    enemyId: 'floor1-west-sentry',
+    blow: { by: 'hero', hit: true, damage: 8, heroHp: 30, enemyHp: 14 },
+    index: 0,
+    ms: 600,
+    last: false,
+    miss: 'Miss',
+  };
+  const scene = new WorldScene({
+    getSession: () => ({ game: state, pending: null }),
+    hasMessage: () => false,
+    onInput: vi.fn(),
+    onMenu: vi.fn(),
+    getStrike: () => strike,
+  });
+  const { texts, graphics } = stubScene(scene);
+
+  scene.create();
+
+  expect(
+    texts.filter((text) => text.style.fontFamily === LABEL_FONT_FAMILY),
+  ).toHaveLength(0);
+  expect(graphics.some((box) => box.roundedRects.length > 0)).toBe(false);
+  expect(texts.some((text) => text.text === '-8')).toBe(true);
 });
