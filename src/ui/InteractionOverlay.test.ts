@@ -300,14 +300,15 @@ describe('the gold refusal', () => {
   const render = (
     pending: OverlayView['pending'],
     blocked: OverlayView['blocked'],
+    viewState = state,
   ) => {
     overlay.render({
-      state,
+      state: viewState,
       locale: 'en',
       pending,
       effect: null,
       blocked,
-      journal: buildJournalView(state),
+      journal: buildJournalView(viewState),
       battle: null,
     });
   };
@@ -356,6 +357,26 @@ describe('the gold refusal', () => {
     expect(
       root.querySelector('[data-testid="purchase-prompt"]')?.textContent,
     ).toContain('you have 0');
+  });
+
+  it('shows what a purchase leaves when the hero can afford it', () => {
+    const rich = { ...state, player: { ...state.player, gold: 60 } };
+    render(purchase, null, rich);
+    const line = root.querySelector(
+      '[data-testid="purchase-prompt"] .encounter-cost',
+    );
+    expect(line?.textContent).toContain('leaves you 30');
+    expect(line?.textContent).not.toContain('you have 60');
+  });
+
+  it('shows what a trade leaves when the hero can afford it', () => {
+    const rich = { ...state, player: { ...state.player, gold: 60 } };
+    render({ kind: 'trade', traderId: 'village-status-trader' }, null, rich);
+    const line = root.querySelector(
+      '[data-testid="trade-prompt"] .encounter-cost',
+    );
+    expect(line?.textContent).toContain('leaves you 10');
+    expect(line?.textContent).not.toContain('you have 60');
   });
 
   it('keeps a move while the combat prompt is open below the card', () => {
