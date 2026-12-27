@@ -3,7 +3,19 @@ import { hasRealLossChance, previewCombat } from '../game/combat';
 import { findEntityById } from '../game/content';
 import type { PlayerStats } from '../game/types';
 import { TILE_SIZE } from './assets';
-import { fightLabel, fitFightLabel, fitLabel } from './labels';
+import {
+  LABEL_FONT_FAMILY,
+  fightLabel,
+  fitFightLabel,
+  fitLabel,
+  inkCentreCss,
+  labelBox,
+  phaserMetrics,
+  textEm,
+  textInk,
+  type MeasureContext,
+  type TextInk,
+} from './labels';
 
 // The hero the deep floors are priced for. Against the Core Guardian the
 // spec pins `! 122` on the map and "38% chance to lose" in the prompt.
@@ -44,6 +56,28 @@ const MEASURED_EM: Record<string, number> = {
   '! 388': 2.28,
 };
 const emOf = (text: string): number => MEASURED_EM[text] ?? 0.62 * text.length;
+
+// A plain object satisfies MeasureContext structurally: the 100 px probe
+// measures each text at its recorded em, with the mockups' ink and font
+// boxes (72/4 and 90/22 at 100 px).
+const stubMeasure = (): MeasureContext => ({
+  font: '',
+  measureText: (text: string) => ({
+    width: 100 * emOf(text),
+    actualBoundingBoxAscent: 72,
+    actualBoundingBoxDescent: 4,
+    fontBoundingBoxAscent: 90,
+    fontBoundingBoxDescent: 22,
+  }),
+});
+
+// The ink those boxes report in em, as the drawing arithmetic takes it.
+const INK: TextInk = {
+  ascent: 0.72,
+  descent: 0,
+  fontAscent: 0.9,
+  fontDescent: 0.22,
+};
 
 describe('fightLabel', () => {
   it('shows ✕ for a fight the hero cannot hurt', () => {
@@ -257,5 +291,65 @@ describe('fitFightLabel', () => {
       emOf,
     );
     expect(refused.width).toBe(30);
+  });
+});
+
+describe('textEm', () => {
+  it('measures with the 100 px bold probe and reads em back', () => {
+    const ctx = stubMeasure();
+    expect(textEm(ctx, '! 122')).toBe(emOf('! 122'));
+    expect(ctx.font).toBe(`bold 100px ${LABEL_FONT_FAMILY}`);
+  });
+
+  it('falls back to 0.6 per character without a canvas', () => {
+    expect(textEm(null, 'abc')).toBe(0.6 * 3);
+  });
+});
+
+describe('textInk', () => {
+  it('reads the ink and font boxes in em from the 100 px probe', () => {
+    expect(textInk(stubMeasure(), '5')).toEqual({
+      ascent: 0.72,
+      descent: 0.04,
+      fontAscent: 0.9,
+      fontDescent: 0.22,
+    });
+  });
+
+  it('falls back to the constants without a canvas', () => {
+    expect(textInk(null, '5')).toEqual(INK);
+  });
+});
+
+describe('inkCentreCss', () => {
+  it('hangs the ink centre by the texture height and the CSS font size', () => {
+    // The old inline arithmetic, by hand: the baseline sits
+    // fontAscent / (fontAscent + fontDescent) of the texture height below
+    // its top, and the ink's centre sits (ascent − descent) / 2 em above
+    // that baseline.
+    expect(inkCentreCss(INK, 16, 17.9)).toBe(17.9 * (0.9 / 1.12) - 0.36 * 16);
+  });
+});
+
+describe('labelBox', () => {
+  it('places and sizes the rounded box in world units', () => {
+    const fit = { fontSize: 12, padY: 2, radius: 3, width: 40 };
+    expect(labelBox(fit, 160, 96, (css) => css * 2)).toEqual({
+      left: 120, // centre − width / 2
+      top: 64, // bottom − height, height = fontSize + 2·padY, to-world
+      width: 80,
+      height: 32,
+      radius: 6,
+    });
+  });
+});
+
+describe('phaserMetrics', () => {
+  it('scales the font box to the device font size', () => {
+    expect(phaserMetrics(INK, 24)).toEqual({
+      ascent: 21.6,
+      descent: 5.28,
+      fontSize: (0.9 + 0.22) * 24,
+    });
   });
 });

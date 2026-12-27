@@ -42,47 +42,29 @@ import {
   logStrip,
   type Point,
 } from './camera';
-import { LABEL_STYLE, fightLabel, fitFightLabel } from './labels';
+import {
+  LABEL_FONT_FAMILY,
+  LABEL_STYLE,
+  fightLabel,
+  fitFightLabel,
+  inkCentreCss,
+  labelBox,
+  phaserMetrics,
+  textEm,
+  textInk,
+  type MeasureContext,
+} from './labels';
 import { keyChoice, keyDirection } from './keys';
-
-// The family every fight-cost label is drawn (and measured) with: the
-// body font of src/styles.css, probe and Text from the same string.
-const LABEL_FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
 // One scratch 2D context measures a label's real text width, so its font
 // is sized from what is drawn; the per-character guess covers contexts
 // without a canvas (unit tests).
-let labelMeasure: CanvasRenderingContext2D | null | undefined;
+let labelMeasure: MeasureContext | null | undefined;
 
-function textEm(text: string): number {
+function scratchMeasure(): MeasureContext | null {
   if (labelMeasure === undefined)
     labelMeasure = document.createElement('canvas').getContext('2d');
-  if (!labelMeasure) return 0.6 * text.length;
-  labelMeasure.font = `bold 100px ${LABEL_FONT_FAMILY}`;
-  return labelMeasure.measureText(text).width / 100;
-}
-
-// The same scratch context also reads the text's ink box and font box
-// (em, from the 100 px probe), so the label can hang by its ink; the
-// constants cover contexts without a canvas (unit tests).
-function textInk(text: string): {
-  ascent: number;
-  descent: number;
-  fontAscent: number;
-  fontDescent: number;
-} {
-  if (labelMeasure === undefined)
-    labelMeasure = document.createElement('canvas').getContext('2d');
-  if (!labelMeasure)
-    return { ascent: 0.72, descent: 0, fontAscent: 0.9, fontDescent: 0.22 };
-  labelMeasure.font = `bold 100px ${LABEL_FONT_FAMILY}`;
-  const metrics = labelMeasure.measureText(text);
-  return {
-    ascent: metrics.actualBoundingBoxAscent / 100,
-    descent: metrics.actualBoundingBoxDescent / 100,
-    fontAscent: metrics.fontBoundingBoxAscent / 100,
-    fontDescent: metrics.fontBoundingBoxDescent / 100,
-  };
+  return labelMeasure;
 }
 
 export type WorldSceneDeps = {
@@ -418,29 +400,31 @@ export class WorldScene extends Phaser.Scene {
     // every label's rounded box in LABEL_STYLE's colours; the texts draw
     // over it bare, no background of their own.
     if (!strike) {
+      const measure = scratchMeasure();
       const boxes = this.add.graphics();
       for (const entity of getActiveEntities(state)) {
         if (entity.kind !== 'enemy') continue;
         const label = fightLabel(previewCombat(state.player, entity.stats));
-        const fitted = fitFightLabel(label, zoom, ratio, textEm);
+        const fitted = fitFightLabel(label, zoom, ratio, (text) =>
+          textEm(measure, text),
+        );
         const toWorld = (css: number) => (css * ratio) / zoom;
         const centre = (entity.tile.x + 0.5) * TILE_SIZE;
         const bottom = (entity.tile.y + 1) * TILE_SIZE;
-        const width = toWorld(fitted.width);
-        const height = toWorld(fitted.fontSize + 2 * fitted.padY);
+        const box = labelBox(fitted, centre, bottom, toWorld);
         const style = LABEL_STYLE[fitted.tone];
         boxes.fillStyle(style.box, style.boxAlpha);
         boxes.fillRoundedRect(
-          centre - width / 2,
-          bottom - height,
-          width,
-          height,
-          toWorld(fitted.radius),
+          box.left,
+          box.top,
+          box.width,
+          box.height,
+          box.radius,
         );
         // Created at the camera's resolution and scaled back, so the text
         // stays crisp at any zoom (as the damage number below).
         const fontSize = Math.max(1, Math.round(fitted.fontSize * ratio));
-        const ink = textInk(fitted.text);
+        const ink = textInk(measure, fitted.text);
         const text = this.add
           .text(centre, bottom, fitted.text, {
             fontFamily: LABEL_FONT_FAMILY,
@@ -449,20 +433,16 @@ export class WorldScene extends Phaser.Scene {
             color: fitted.color,
             // Hand Phaser our own font-box metrics, so its texture puts
             // the baseline exactly where the arithmetic below reads it.
-            metrics: {
-              ascent: ink.fontAscent * fontSize,
-              descent: ink.fontDescent * fontSize,
-              fontSize: (ink.fontAscent + ink.fontDescent) * fontSize,
-            },
+            metrics: phaserMetrics(ink, fontSize),
           })
           .setOrigin(0.5, 0)
           .setScale((fitted.fontSize * ratio) / zoom / fontSize);
-        // The ink, not Phaser's line box, hangs the text: the baseline sits ink.fontAscent / (ink.fontAscent + ink.fontDescent) of Phaser's own texture height below its top, and the ink's centre sits (ascent − descent) / 2 em above that baseline, so origin (0.5, 0) drops the texture this far above the box's vertical centre.
-        const inkCentreCss =
-          ((text.height * fitted.fontSize) / fontSize) *
-            (ink.fontAscent / (ink.fontAscent + ink.fontDescent)) -
-          ((ink.ascent - ink.descent) / 2) * fitted.fontSize;
-        text.y = bottom - height / 2 - toWorld(inkCentreCss);
+        const inkCentre = inkCentreCss(
+          ink,
+          fitted.fontSize,
+          (text.height * fitted.fontSize) / fontSize,
+        );
+        text.y = bottom - box.height / 2 - toWorld(inkCentre);
       }
     }
 

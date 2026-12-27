@@ -37,6 +37,60 @@ export function labelColor(tone: FightLabel['tone'], fontSize: number): string {
   }
 }
 
+// The family every fight-cost label is drawn (and measured) with: the
+// body font of src/styles.css, probe and Text from the same string.
+export const LABEL_FONT_FAMILY =
+  'system-ui, -apple-system, "Segoe UI", sans-serif';
+
+// The canvas the measuring helpers probe, cut down to what they touch; the
+// real 2D context satisfies it, and so does a plain object in tests —
+// measureText's return is the structural subset of TextMetrics they read.
+export type MeasureContext = Pick<CanvasRenderingContext2D, 'font'> & {
+  measureText: (
+    text: string,
+  ) => Pick<
+    TextMetrics,
+    | 'width'
+    | 'actualBoundingBoxAscent'
+    | 'actualBoundingBoxDescent'
+    | 'fontBoundingBoxAscent'
+    | 'fontBoundingBoxDescent'
+  >;
+};
+
+// A text's ink box and font box in em: where its glyphs sit on the
+// baseline, and where the font puts the baseline in its line box.
+export type TextInk = Readonly<{
+  ascent: number;
+  descent: number;
+  fontAscent: number;
+  fontDescent: number;
+}>;
+
+// The text's advance width in em, from the 100 px bold probe; the
+// per-character guess covers contexts without a canvas (unit tests).
+export function textEm(ctx: MeasureContext | null, text: string): number {
+  if (!ctx) return 0.6 * text.length;
+  ctx.font = `bold 100px ${LABEL_FONT_FAMILY}`;
+  return ctx.measureText(text).width / 100;
+}
+
+// The same probe also reads the text's ink box and font box (em), so the
+// label can hang by its ink; the constants cover contexts without a
+// canvas (unit tests).
+export function textInk(ctx: MeasureContext | null, text: string): TextInk {
+  if (!ctx)
+    return { ascent: 0.72, descent: 0, fontAscent: 0.9, fontDescent: 0.22 };
+  ctx.font = `bold 100px ${LABEL_FONT_FAMILY}`;
+  const metrics = ctx.measureText(text);
+  return {
+    ascent: metrics.actualBoundingBoxAscent / 100,
+    descent: metrics.actualBoundingBoxDescent / 100,
+    fontAscent: metrics.fontBoundingBoxAscent / 100,
+    fontDescent: metrics.fontBoundingBoxDescent / 100,
+  };
+}
+
 // The mockups' desktop tile: every label size scales down from it by
 // sqrt(tileCss / 96).
 const DESKTOP_TILE_CSS = 96;
@@ -157,5 +211,64 @@ export function fitFightLabel(
     tone: label.tone,
     ...fit,
     color: labelColor(label.tone, fit.fontSize),
+  };
+}
+
+// The ink, not Phaser's line box, hangs the text: the baseline sits
+// ink.fontAscent / (ink.fontAscent + ink.fontDescent) of Phaser's own
+// texture height below its top, and the ink's centre sits (ascent −
+// descent) / 2 em above that baseline, so origin (0.5, 0) drops the
+// texture this far above the box's vertical centre. `fontSizeCss` is the
+// fitted CSS size; `textureHeightCss` Phaser's text height scaled back to
+// CSS px.
+export function inkCentreCss(
+  ink: TextInk,
+  fontSizeCss: number,
+  textureHeightCss: number,
+): number {
+  return (
+    textureHeightCss * (ink.fontAscent / (ink.fontAscent + ink.fontDescent)) -
+    ((ink.ascent - ink.descent) / 2) * fontSizeCss
+  );
+}
+
+// The rounded box behind a label, in world units: as wide as the fit was
+// (its minimum already included), tall enough for the font plus its
+// top/bottom padding, hung from the tile's bottom centre by its own
+// height.
+export function labelBox(
+  fit: { width: number; fontSize: number; padY: number; radius: number },
+  centreX: number,
+  bottomY: number,
+  toWorld: (css: number) => number,
+): {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  radius: number;
+} {
+  const width = toWorld(fit.width);
+  const height = toWorld(fit.fontSize + 2 * fit.padY);
+  return {
+    left: centreX - width / 2,
+    top: bottomY - height,
+    width,
+    height,
+    radius: toWorld(fit.radius),
+  };
+}
+
+// The font-box metrics Phaser's text style takes, at the device font size
+// the texture is created at, so its texture puts the baseline exactly
+// where `inkCentreCss`'s arithmetic reads it.
+export function phaserMetrics(
+  ink: TextInk,
+  fontSizeDevice: number,
+): { ascent: number; descent: number; fontSize: number } {
+  return {
+    ascent: ink.fontAscent * fontSizeDevice,
+    descent: ink.fontDescent * fontSizeDevice,
+    fontSize: (ink.fontAscent + ink.fontDescent) * fontSizeDevice,
   };
 }
