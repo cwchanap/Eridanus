@@ -45,12 +45,11 @@ Relics (HPA-897) will add their effects to this one description, and the forecas
 - A small Phaser-free module, like `camera.ts`, holds everything that can go wrong: the label's text and tone from the forecast, and its size from the zoom and the device pixel ratio. `WorldScene` only draws the result.
 - The label never leaves its tile. It scales with the map, but its text stays at least 11 CSS px while the tile has room. At 683×325 a tile is only 16 px wide, so there it shrinks to fit.
 - Labels are not drawn while a fight plays.
-- `refresh()` already redraws the map after every input, so the numbers follow every fight, chest and purchase. Nothing is cached or saved.
+- `refresh()` already redraws the map after every input, so the numbers follow every fight, chest and purchase. The scene keeps each enemy stat block's label until the hero's stats change, so a step forecasts nothing. Nothing is saved.
 
 ### The fight prompt
 
-- With a real chance to lose, the prompt adds a red "38% chance to lose" beside the HP loss.
-- Below 1024 px there is no room for both, so the chance takes the place of "leaves you at ~17". A fight with no real chance to lose keeps that text.
+- With a real chance to lose, the prompt adds a red "38% chance to lose" beside the HP loss, in place of "leaves you at ~17". There is no room for both: on desktop the line wraps with wide system fonts, and an enemy's trait then pushes the hit chances out of the box. A fight with no real chance to lose keeps that text.
 - Below 640 px the cost line moves above the enemy's stats. Below them, the chance falls out of the box's visible part. An enemy's trait can still need a scroll there, as it can today. The shop and trader cards share these styles and keep their own order.
 
 ### Not enough gold
@@ -65,7 +64,7 @@ A throwaway build of this design, run against today's code:
 
 - The guardian example gives an expected loss of 122 and a 37.7% chance to lose. 40,000 played fights gave 37.6%.
 - Refusals match today's over 332,000 hero and enemy pairings across all ten floors, except in the exact-half cases described above.
-- A whole floor's forecast took 2 ms or less in 95% of cases and 18 ms at worst.
+- A whole floor's forecast took 2 ms or less in 95% of cases and 18 ms at worst. (Review later measured a 44 ms median on Floor 6 for a hero with ATK 37 and DEF 35, which is why labels are kept between steps.)
 - The game, UI and audio unit tests passed, apart from five that list the forecast's fields and need the new one.
 - The prompts fit at 1440×900, 683×325 and 400×844 in all three languages.
 

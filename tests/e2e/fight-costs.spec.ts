@@ -9,6 +9,10 @@ import { MESSAGES } from '../../src/i18n/messages';
 const found = findEntityById('floor5-core-guardian');
 if (found?.kind !== 'enemy') throw new Error('floor5-core-guardian missing');
 const guardian = found;
+const doubleStriker = findEntityById('floor2-stack-mite-3');
+if (doubleStriker?.kind !== 'enemy')
+  throw new Error('floor2-stack-mite-3 missing');
+const mite = doubleStriker;
 
 type Rect = { x: number; y: number; width: number; height: number };
 
@@ -129,7 +133,8 @@ for (const view of VIEWS) {
         const chance = page.getByTestId('combat-loss-chance');
         await expect(chance).toHaveAttribute('data-loss-chance', '38');
         await expect(chance).toHaveText(m.ui.chanceToLose(38));
-        // The chance sits at the cost line's end, after "leaves you at ~n".
+        // The chance sits at the cost line's end, in place of "leaves you
+        // at ~n" (still in the DOM, hidden).
         await expect(
           page.locator(
             '.encounter-cost > .encounter-after + [data-testid="combat-loss-chance"]',
@@ -148,24 +153,15 @@ for (const view of VIEWS) {
         await expect(cancel).toBeVisible();
         await inside(page, cancel);
 
-        // The chance and "leaves you at ~n" share the line only where both
-        // fit; below 1024 px the chance wins — display: none, not hidden by
-        // some other mechanism.
+        // The chance wins the line at every size — display: none, not
+        // hidden by some other mechanism.
         const after = prompt.locator('.encounter-after');
-        if (view.width >= 1024) {
-          await expect(after).toBeVisible();
-          expect(
-            await after.evaluate((el) => getComputedStyle(el).display),
-          ).not.toBe('none');
-        } else {
-          expect(
-            await after.evaluate((el) => getComputedStyle(el).display),
-          ).toBe('none');
-        }
+        expect(await after.evaluate((el) => getComputedStyle(el).display)).toBe(
+          'none',
+        );
 
         // The badge matches the mockups' chip: 13 px bold everywhere, warm
-        // dark red on desktop and pure red where it takes "leaves you at"'s
-        // place.
+        // dark red on desktop and pure red below 1024 px.
         const chanceStyle = await chance.evaluate((el) => {
           const s = getComputedStyle(el);
           return {
@@ -212,30 +208,19 @@ for (const view of VIEWS) {
             'badge left-aligned with the HP loss',
           ).toBeLessThanOrEqual(2);
         } else if (view.width >= 1024) {
-          // The chip is one unbroken label, as in every mockup frame; wide
-          // system fonts (Linux headless measures wider than the mockups'
-          // render machine) push it wholly below the cost line instead of
-          // breaking it.
+          // The chip is one unbroken label, as in every mockup frame.
           expect(
             chanceRect.height,
             'badge is one unbroken chip',
           ).toBeLessThanOrEqual(30);
-          if (Math.abs(chanceRect.y - lossRect.y) <= 2) {
-            const afterRect = await rectOf(after);
-            expect(
-              chanceRect.x,
-              'badge after "leaves you at ~n" on the same line',
-            ).toBeGreaterThanOrEqual(afterRect.x + afterRect.width);
-          } else {
-            expect(
-              chanceRect.y,
-              'badge below the cost line when the line cannot fit it',
-            ).toBeGreaterThanOrEqual(lossRect.y + lossRect.height);
-            expect(
-              chanceRect.x,
-              'badge left-aligned with the cost line',
-            ).toBeGreaterThanOrEqual(lossRect.x);
-          }
+          expect(
+            Math.abs(chanceRect.y - lossRect.y),
+            'badge inline on the HP-loss line',
+          ).toBeLessThanOrEqual(2);
+          expect(
+            chanceRect.x,
+            'badge after the HP loss',
+          ).toBeGreaterThanOrEqual(lossRect.x + lossRect.width);
         } else {
           expect(
             Math.abs(chanceRect.y - lossRect.y),
@@ -438,6 +423,45 @@ for (const view of VIEWS) {
 
         await leave.click();
         await expect(prompt).toHaveCount(0);
+      });
+    }
+  });
+}
+
+// A trait adds a line to the card, so this is the tallest fight prompt: with
+// a real chance to lose it must still show its last line without a scroll.
+for (const view of [
+  { width: 1440, height: 900 },
+  { width: 1024, height: 768 },
+]) {
+  test.describe(`a trait at ${view.width}x${view.height}`, () => {
+    test.use({ viewport: view });
+
+    for (const locale of LOCALES) {
+      test(`fight prompt: a risky fight with a trait fits in ${locale}`, async ({
+        page,
+      }) => {
+        const initial = createInitialGameState();
+        await seed(
+          page,
+          locale,
+          {
+            ...initial,
+            mapId: 'floor2',
+            tile: { x: mite.tile.x, y: mite.tile.y - 1 },
+            player: { ...initial.player, hp: 20 },
+          },
+          'floor2',
+        );
+
+        await press(page, 'ArrowDown');
+        await expect(page.getByTestId('combat-traits')).toBeVisible();
+        const chance = page.getByTestId('combat-loss-chance');
+        await expect(chance).toBeVisible();
+        await inside(page, chance);
+        const hits = page.getByTestId('combat-hit-chances');
+        await expect(hits).toBeVisible();
+        await inside(page, hits);
       });
     }
   });
