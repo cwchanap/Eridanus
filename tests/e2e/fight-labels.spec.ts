@@ -396,7 +396,7 @@ function projectedLabels(
     // projection reads the metrics back from it.
     const fitted = fitFightLabel(label, zoom, 1, em);
     const font = fitted.fontSize;
-    const width = font * em(fitted.text) + 2 * fitted.padX;
+    const width = fitted.width;
     const height = font + 2 * fitted.padY;
     // The text sits at the tile's foot, centred, origin (0.5, 1).
     const foot = toCss({

@@ -735,13 +735,6 @@ kbd {
   font-weight: 600;
 }
 
-/* The chance to lose takes the place of "leaves you at ~n": with both, wide
-   system fonts (Linux) wrap the cost line, and a card with a trait line
-   then outgrows the fixed-height log. */
-.encounter[data-kind='combat']:has(.encounter-chance) .encounter-after {
-  display: none;
-}
-
 /* The chance-to-lose badge: a warm dark-red chip on desktop, the pure red
    of the small-window frames below 1024 px. It never breaks mid-label. */
 .encounter[data-kind='combat'] .encounter-chance {

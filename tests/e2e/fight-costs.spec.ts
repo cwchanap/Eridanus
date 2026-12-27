@@ -134,12 +134,13 @@ for (const view of VIEWS) {
         await expect(chance).toHaveAttribute('data-loss-chance', '38');
         await expect(chance).toHaveText(m.ui.chanceToLose(38));
         // The chance sits at the cost line's end, in place of "leaves you
-        // at ~n" (still in the DOM, hidden).
+        // at ~n".
         await expect(
           page.locator(
-            '.encounter-cost > .encounter-after + [data-testid="combat-loss-chance"]',
+            '.encounter-cost > [data-testid="combat-hp-loss"] + [data-testid="combat-loss-chance"]',
           ),
         ).toHaveCount(1);
+        await expect(prompt.locator('.encounter-after')).toHaveCount(0);
 
         // Visibility first: a rect survives visibility: hidden, so each
         // target must show before its box is checked against the visible
@@ -152,13 +153,6 @@ for (const view of VIEWS) {
         await inside(page, fight);
         await expect(cancel).toBeVisible();
         await inside(page, cancel);
-
-        // The chance wins the line at every size — display: none, not
-        // hidden by some other mechanism.
-        const after = prompt.locator('.encounter-after');
-        expect(await after.evaluate((el) => getComputedStyle(el).display)).toBe(
-          'none',
-        );
 
         // The badge matches the mockups' chip: 13 px bold everywhere, warm
         // dark red on desktop and pure red below 1024 px.
