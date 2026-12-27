@@ -6,6 +6,7 @@ import type {
   Direction,
   InputCommand,
   MapId,
+  PlayerStats,
   SessionState,
   Tile,
 } from '../game/types';
@@ -52,6 +53,7 @@ import {
   phaserMetrics,
   textEm,
   textInk,
+  type FightLabel,
   type MeasureContext,
 } from './labels';
 import { keyChoice, keyDirection } from './keys';
@@ -153,6 +155,10 @@ export class WorldScene extends Phaser.Scene {
   private strikeStart = 0;
   private foe: Readonly<{ actor: Actor; feet: Point }> | null = null;
   private damage: Phaser.GameObjects.Text | null = null;
+  // An exact forecast can take milliseconds, so each enemy stat block's
+  // label is kept until the hero's stats change: a step works out none.
+  private labelsFor: PlayerStats | null = null;
+  private readonly labels = new Map<string, FightLabel>();
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     const direction = keyDirection(event);
@@ -400,11 +406,19 @@ export class WorldScene extends Phaser.Scene {
     // every label's rounded box in LABEL_STYLE's colours; the texts draw
     // over it bare, no background of their own.
     if (!strike) {
+      if (this.labelsFor !== state.player) {
+        this.labelsFor = state.player;
+        this.labels.clear();
+      }
       const measure = scratchMeasure();
       const boxes = this.add.graphics();
       for (const entity of getActiveEntities(state)) {
         if (entity.kind !== 'enemy') continue;
-        const label = fightLabel(previewCombat(state.player, entity.stats));
+        const stats = JSON.stringify(entity.stats);
+        const label =
+          this.labels.get(stats) ??
+          fightLabel(previewCombat(state.player, entity.stats));
+        this.labels.set(stats, label);
         const fitted = fitFightLabel(label, zoom, ratio, (text) =>
           textEm(measure, text),
         );

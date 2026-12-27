@@ -735,11 +735,15 @@ kbd {
   font-weight: 600;
 }
 
-/* The chance-to-lose badge, as the mockups: a warm dark-red chip after
-   "leaves you at ~n" on desktop; below 1024 px it takes that text's
-   place, so it turns the pure red of the small-window frames. The chip
-   never breaks mid-label: wide system fonts (Linux) push it wholly to
-   the next line instead. */
+/* The chance to lose takes the place of "leaves you at ~n": with both, wide
+   system fonts (Linux) wrap the cost line, and a card with a trait line
+   then outgrows the fixed-height log. */
+.encounter[data-kind='combat']:has(.encounter-chance) .encounter-after {
+  display: none;
+}
+
+/* The chance-to-lose badge: a warm dark-red chip on desktop, the pure red
+   of the small-window frames below 1024 px. It never breaks mid-label. */
 .encounter[data-kind='combat'] .encounter-chance {
   margin-left: 8px;
   padding: 1px 8px;
@@ -1327,12 +1331,6 @@ kbd {
 
   .button {
     min-width: 0;
-  }
-
-  /* There is no room for the chance and "leaves you at ~n" both, so the
-     chance takes its place — only when a chance is shown. */
-  .encounter[data-kind='combat']:has(.encounter-chance) .encounter-after {
-    display: none;
   }
 
   /* The chance reads as the small-window frames' chip there. */

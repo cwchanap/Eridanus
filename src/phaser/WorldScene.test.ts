@@ -14,6 +14,9 @@ vi.mock('phaser', () => ({
   default: { Scene: class {}, Scale: { Events: { RESIZE: 'resize' } } },
 }));
 
+// The real forecast, with its calls counted.
+vi.mock('../game/combat', { spy: true });
+
 class FakeImage {
   constructor(
     public x: number,
@@ -179,6 +182,53 @@ it('draws a fight-cost label at every living enemy’s tile', () => {
     );
     expect(label?.y ?? bottom, enemy.id).toBeLessThan(bottom);
   }
+});
+
+it('forecasts each kind of enemy once, until the hero changes', () => {
+  const start = {
+    ...createInitialGameState(),
+    mapId: 'floor1' as const,
+    tile: { x: 12, y: 15 },
+  };
+  let state = start;
+  const scene = new WorldScene({
+    getSession: () => ({ game: state, pending: null }),
+    hasMessage: () => false,
+    onInput: vi.fn(),
+    onMenu: vi.fn(),
+    getStrike: () => null,
+  });
+  const { texts } = stubScene(scene);
+  const labels = () =>
+    texts
+      .splice(0)
+      .filter((text) => text.style.fontFamily === LABEL_FONT_FAMILY)
+      .map((text) => text.text);
+  const enemies = getActiveEntities(start).filter(
+    (entity): entity is EnemyEntity => entity.kind === 'enemy',
+  );
+  const kinds = new Set(enemies.map((enemy) => JSON.stringify(enemy.stats)));
+  expect(kinds.size).toBeLessThan(enemies.length);
+
+  vi.mocked(previewCombat).mockClear();
+  scene.create();
+  const before = labels();
+  expect(previewCombat).toHaveBeenCalledTimes(kinds.size);
+
+  state = { ...start, tile: { x: 13, y: 15 } };
+  scene.refresh();
+  expect(previewCombat).toHaveBeenCalledTimes(kinds.size);
+  expect(labels()).toEqual(before);
+
+  const player = { ...start.player, attack: start.player.attack + 5 };
+  state = { ...state, player };
+  scene.refresh();
+  expect(previewCombat).toHaveBeenCalledTimes(2 * kinds.size);
+  const after = labels();
+  expect(after).not.toEqual(before);
+  expect(after).toEqual(
+    enemies.map((enemy) => fightLabel(previewCombat(player, enemy.stats)).text),
+  );
 });
 
 it('hides fight-cost labels while a fight plays', () => {
