@@ -221,11 +221,11 @@ describe('the fight prompt', () => {
     expect(chance).not.toBeNull();
     expect(chance?.getAttribute('data-loss-chance')).toBe('38');
     expect(chance?.textContent).toBe('38% chance to lose');
-    // It sits in the cost line, after the "leaves you at ~n" span.
+    // It sits in the cost line, in place of the "leaves you at ~n" span.
     expect(chance?.closest('.encounter-cost')).not.toBeNull();
     expect(
-      chance?.previousElementSibling?.classList.contains('encounter-after'),
-    ).toBe(true);
+      chance?.closest('.encounter-cost')?.querySelector('.encounter-after'),
+    ).toBeNull();
   });
 
   it('keeps the "leaves you at" text when the chance is below the line', () => {

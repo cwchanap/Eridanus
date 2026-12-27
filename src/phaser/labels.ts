@@ -12,8 +12,8 @@ export type FightLabel = Readonly<{
 // The mockups' palette, as data WorldScene draws from: `box`/`boxAlpha`
 // fill the rounded rectangle — safe sits on translucent dark, risky on
 // opaque red, refused on the same translucent dark. The ink colour is
-// not here: it depends on the fitted size, so `fitLabel`/`fitFightLabel`
-// report it (`color`) by `labelColor`'s rule.
+// not here: it depends on the fitted size, so `fitFightLabel` reports
+// it (`color`) by `labelColor`'s rule.
 export const LABEL_STYLE: Readonly<
   Record<FightLabel['tone'], { box: number; boxAlpha: number }>
 > = {
@@ -130,9 +130,9 @@ export function fightLabel(preview: CombatPreview): FightLabel {
   return { text: `${preview.hpLoss}`, tone: 'safe' };
 }
 
-// The size a label fits its tile at, with the padding, radius, box width
-// and ink colour of the label that was sized — the scene draws all of
-// them, so the box it draws is the box that was sized. The font scales
+// The size a label fits its tile at, with the padding, radius and box
+// width of the label that was sized — the scene draws all of them, so
+// the box it draws is the box that was sized. The font scales
 // with the square root of the tile from the desktop's 16 px at 96 px,
 // holds an 11 px floor while the tile has room for one, and shrinks to
 // fit only when it would not: the box (max(minWidth, fontSize*textEm +
@@ -141,11 +141,7 @@ export function fightLabel(preview: CombatPreview): FightLabel {
 // tiles, 11 px at 44.4 px, ≈6.6 px at 16.1 px. `textEm` is the text's
 // own advance width in em, measured in the browser. `width` carries the
 // mockups' minimum: max(0.3125 × tile, text + padding), text centred.
-// `color` is the safe ink at the fitted size (`labelColor`); the
-// tone-blind `fitLabel` cannot know a label's tone, so `fitFightLabel`
-// re-tones it.
 export function fitLabel(
-  text: string,
   zoom: number,
   pixelRatio: number,
   textEm: number,
@@ -155,7 +151,6 @@ export function fitLabel(
   padY: number;
   radius: number;
   width: number;
-  color: string;
 } {
   const tileCss = (TILE_SIZE * zoom) / pixelRatio;
   const edge = Math.min(MAX_EDGE_CSS, EDGE_FRACTION * tileCss);
@@ -183,7 +178,6 @@ export function fitLabel(
     padY,
     radius,
     width,
-    color: labelColor('safe', fontSize),
   };
 }
 
@@ -205,7 +199,7 @@ export function fitFightLabel(
   width: number;
   color: string;
 } {
-  const fit = fitLabel(label.text, zoom, pixelRatio, textEm(label.text));
+  const fit = fitLabel(zoom, pixelRatio, textEm(label.text));
   return {
     text: label.text,
     tone: label.tone,

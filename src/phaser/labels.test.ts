@@ -130,7 +130,7 @@ describe('fightLabel', () => {
 
 describe('fitLabel', () => {
   it('matches the mockup at the 96 px tile: 16 px font, 3/7 padding, radius ≈ 5', () => {
-    const fit = fitLabel('13', tileZoom(96, 1), 1, MEASURED_EM['13']);
+    const fit = fitLabel(tileZoom(96, 1), 1, MEASURED_EM['13']);
     expect(fit.fontSize).toBe(16);
     expect(fit.padX).toBeCloseTo(7.008, 9);
     expect(fit.padY).toBe(3);
@@ -144,56 +144,41 @@ describe('fitLabel', () => {
     // one-digit box holds the 30 px floor exactly.
     expect(fit.width).toBeCloseTo(31.936, 9);
     expect(fit.width).toBeGreaterThanOrEqual(30);
-    const one = fitLabel('5', tileZoom(96, 1), 1, MEASURED_EM['5']);
+    const one = fitLabel(tileZoom(96, 1), 1, MEASURED_EM['5']);
     expect(one.width).toBe(30);
-    // Desktop ink is warm; below 16 px it turns plain white.
-    expect(fit.color).toBe('#fff4d8');
   });
 
   it('holds the 11 px floor on the 44.4 px tile of 400×844', () => {
-    const fit = fitLabel('13', tileZoom(44.4, 2), 2, MEASURED_EM['13']);
+    const fit = fitLabel(tileZoom(44.4, 2), 2, MEASURED_EM['13']);
     expect(fit.fontSize).toBe(11);
     expect(fit.padY).toBeCloseTo(2.775, 9);
     expect(fit.fontSize + 2 * fit.padY).toBeCloseTo(16.55, 9);
     // The mockup's boxes there: one-digit ≈ 13.9 (the 0.3125 minimum),
     // two-digit 18.8 (text + 2×padX, text-limited).
     expect(fit.width).toBeCloseTo(18.8024, 6);
-    const one = fitLabel('5', tileZoom(44.4, 2), 2, MEASURED_EM['5']);
+    const one = fitLabel(tileZoom(44.4, 2), 2, MEASURED_EM['5']);
     expect(one.width).toBeCloseTo(13.875, 6);
-    expect(one.color).toBe('#ffffff');
   });
 
   it('fits ! 122 on a 16.1 px tile at the scaled edge', () => {
     const tileCss = 16.1;
     const edge = Math.min(1, 0.04 * tileCss);
-    const fit = fitLabel(
-      '! 122',
-      tileZoom(tileCss, 1),
-      1,
-      MEASURED_EM['! 122'],
-    );
+    const fit = fitLabel(tileZoom(tileCss, 1), 1, MEASURED_EM['! 122']);
     // Width-limited: the box fills exactly the edged tile (the ruling's
     // ≈5.6 px / ≈15.1 px box, to the formula's exact output).
     expect(fit.fontSize).toBeCloseTo(5.51, 1);
     expect(fit.width).toBeCloseTo(14.81, 1);
     expect(fit.width).toBeLessThanOrEqual(tileCss - 2 * edge + 1e-9);
     expect(fit.width).toBeGreaterThanOrEqual(0.3125 * tileCss);
-    // Below 16 px every ink is plain white, risky included.
-    expect(fit.color).toBe('#ffffff');
   });
 
   it('follows the square root on the 16.14 px tile of 683×325', () => {
     const tileCss = 16.14;
-    const fit = fitLabel('5', tileZoom(tileCss, 1), 1, MEASURED_EM['5']);
+    const fit = fitLabel(tileZoom(tileCss, 1), 1, MEASURED_EM['5']);
     expect(fit.fontSize).toBeCloseTo(6.56, 2);
     // The wide risky label is fit-limited below the square-root size, and
     // its box stays inside the tile on both axes.
-    const wide = fitLabel(
-      '! 388',
-      tileZoom(tileCss, 1),
-      1,
-      MEASURED_EM['! 388'],
-    );
+    const wide = fitLabel(tileZoom(tileCss, 1), 1, MEASURED_EM['! 388']);
     expect(wide.fontSize).toBeLessThan(fit.fontSize);
     expect(
       wide.fontSize * MEASURED_EM['! 388'] + 2 * wide.padX,
@@ -216,7 +201,6 @@ describe('fitLabel', () => {
         const tileCss = t * 0.5;
         for (const ratio of [1, 1.1, 2]) {
           const { fontSize, padX, padY, width } = fitLabel(
-            '7',
             (tileCss * ratio) / TILE_SIZE,
             ratio,
             textEm,
