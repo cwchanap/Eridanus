@@ -68,8 +68,7 @@ type FightPhase =
   | 'hero' // the hero is about to swing (a fresh round each return here)
   | 'enemy' // the enemy is answering the hero's swing
   | 'again' // did the double-strike enemy proc a follow-up?
-  | 'follow-up' // the procced follow-up is about to strike
-  | 'won'; // the enemy has fallen
+  | 'follow-up'; // the procced follow-up is about to strike
 
 type FightPosition = Readonly<{
   phase: FightPhase;
@@ -113,8 +112,6 @@ function rollAt(fight: Fight, position: FightPosition): FightRoll {
       return { by: 'enemy', chance: fight.enemyHit, damage: fight.enemyDamage };
     case 'again':
       return { by: 'again', chance: DOUBLE_STRIKE_CHANCE, damage: 0 };
-    case 'won':
-      throw new Error('the fight is already won');
   }
 }
 
@@ -131,9 +128,7 @@ function answerRoll(
     const enemyHp = landed
       ? Math.max(0, position.enemyHp - roll.damage)
       : position.enemyHp;
-    return enemyHp === 0
-      ? { ...position, phase: 'won', enemyHp: 0 }
-      : { ...position, phase: 'enemy', enemyHp };
+    return { ...position, phase: 'enemy', enemyHp };
   }
   if (roll.by === 'again') {
     return landed
@@ -184,7 +179,8 @@ export function simulateFight(
         heroHp: Math.max(0, position.heroHp),
         enemyHp: position.enemyHp,
       });
-    if (position.phase === 'won') return { blows, won: true };
+    if (roll.by === 'hero' && position.enemyHp === 0)
+      return { blows, won: true };
     if (roll.by === 'enemy' && landed && position.heroHp <= 0)
       return { blows, won: false };
   }
@@ -219,13 +215,10 @@ function mergeLive(
     buckets.set(key, { position, weight, rolls });
     return;
   }
-  if (found.rolls < rolls) {
-    found.weight *= pow20(rolls - found.rolls);
-    found.rolls = rolls;
-  } else if (found.rolls > rolls) {
-    weight *= pow20(found.rolls - rolls);
-  }
-  found.weight += weight;
+  const top = Math.max(found.rolls, rolls);
+  found.weight =
+    found.weight * pow20(top - found.rolls) + weight * pow20(top - rolls);
+  found.rolls = top;
 }
 
 // Is the chance still fighting under one in a trillion?
@@ -298,7 +291,7 @@ function forecastSpread(
           // a zero-weight position through the rest of the fight.
           if (weight === 0n) continue;
           const next = answerRoll(fight, entry.position, roll, landed);
-          if (next.phase === 'won') {
+          if (roll.by === 'hero' && next.enemyHp === 0) {
             mergeBucket(fallen, heroHp - next.heroHp, weight, entry.rolls + 1);
           } else if (next.round > round) {
             mergeLive(openings, next, weight, entry.rolls + 1);
@@ -361,13 +354,10 @@ function mergeBucket<K>(
     buckets.set(key, { weight, rolls });
     return;
   }
-  if (found.rolls < rolls) {
-    found.weight *= pow20(rolls - found.rolls);
-    found.rolls = rolls;
-  } else if (found.rolls > rolls) {
-    weight *= pow20(found.rolls - rolls);
-  }
-  found.weight += weight;
+  const top = Math.max(found.rolls, rolls);
+  found.weight =
+    found.weight * pow20(top - found.rolls) + weight * pow20(top - rolls);
+  found.rolls = top;
 }
 
 // The fewest power of ten (1, 10, 100, 1000) that makes every value
