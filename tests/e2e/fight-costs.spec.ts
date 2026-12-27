@@ -194,6 +194,19 @@ for (const view of VIEWS) {
             chanceRect.y,
             'badge on its own line, below the HP loss',
           ).toBeGreaterThanOrEqual(lossRect.y + lossRect.height);
+          // The mockups' narrow frame hangs the badge ≈1 px below the
+          // HP-loss line box: the cascade's margin is 1px (was 2). The
+          // badge hangs from the line box, not the span's rect, so the
+          // rect measure shifts with the locale's fonts — the cascade
+          // itself is pinned by the computed margin.
+          expect(
+            await chance.evaluate((el) => getComputedStyle(el).marginTop),
+            'badge margin-top is the mockups’ 1 px',
+          ).toBe('1px');
+          expect(
+            chanceRect.y - (lossRect.y + lossRect.height),
+            'badge within a hair of the HP-loss line box',
+          ).toBeLessThanOrEqual(4.6);
           expect(
             Math.abs(chanceRect.x - lossRect.x),
             'badge left-aligned with the HP loss',
@@ -228,6 +241,19 @@ for (const view of VIEWS) {
             Math.abs(chanceRect.y - lossRect.y),
             'badge inline on the HP-loss line',
           ).toBeLessThanOrEqual(2);
+          // The mockup's ≈6 px gap after the HP loss: one word space —
+          // the cascade drops the 6 px margin-left there. Headless fonts
+          // cast the space at ≈4–5 px; the old 6 px margin would put the
+          // gap past 9 px.
+          expect(
+            await chance.evaluate((el) => getComputedStyle(el).marginLeft),
+            'badge margin-left is 0 in short landscape',
+          ).toBe('0px');
+          const gap = chanceRect.x - (lossRect.x + lossRect.width);
+          expect(gap, 'badge a word space after the HP loss').toBeGreaterThan(
+            2,
+          );
+          expect(gap, 'badge a word space after the HP loss').toBeLessThan(8.5);
         }
 
         // On a phone the cost line moves above the enemy's stats (the head
