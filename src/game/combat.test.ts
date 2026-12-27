@@ -1070,6 +1070,19 @@ describe('combat traits', () => {
       });
     });
 
+    it('does not call a hair of surviving fractional HP a loss', () => {
+      const hero = { hp: 2.035, attack: 10, defense: 0, agility: 5, gold: 0 };
+      const foe = { hp: 5.5, attack: 0.407, defense: 9, agility: 5 };
+      // Five answers of 0.407 leave 1.1e-16 HP in the played fight, while
+      // initialHp − remainingHp rounds back to the initial 2.035. The loss
+      // share must read the HP positions, not that rounded damage total.
+      expect(simulateFight(hero, foe, hits).won).toBe(true);
+      const preview = previewCombat(hero, foe);
+      if (!preview.winnable) throw new Error('expected a winnable forecast');
+      expect(preview.hpLoss).toBe(2);
+      expect(preview.lossChance).toBe(0);
+    });
+
     it('rounds only the displayed mean for a fight with finer fractional stats', () => {
       // Three hero swings leave two answers of 1.2345678, about 2.47 HP;
       // the displayed whole-HP cost rounds that mean to 2.

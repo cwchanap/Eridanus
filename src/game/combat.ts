@@ -317,8 +317,11 @@ function forecastSpread(
   };
   const pow = (rolls: number): bigint => powRoll(scale, rolls);
 
-  // Fights the enemy lost, bucketed by the total damage they took.
+  // Fights the enemy lost, bucketed by the total damage they took. The
+  // hero-lost share is merged apart: float HP subtraction can leave a hair
+  // of HP while initialHp − remainingHp rounds back to the initial HP.
   const fallen = new Map<number, Bucket>();
+  const heroLost = new Map<null, Bucket>();
   const start: FightPosition = {
     phase: fight.firstStrike ? 'open' : 'hero',
     round: fight.firstStrike ? -1 : 0,
@@ -353,13 +356,10 @@ function forecastSpread(
           if (weight === 0n) continue;
           const next = answerRoll(fight, entry.position, roll, landed);
           if (roll.by === 'hero' && next.enemyHp === 0) {
-            mergeBucket(
-              fallen,
-              heroHp - next.heroHp,
-              weight,
-              entry.rolls + 1,
-              scale,
-            );
+            const rolls = entry.rolls + 1;
+            mergeBucket(fallen, heroHp - next.heroHp, weight, rolls, scale);
+            if (next.heroHp <= 0)
+              mergeBucket(heroLost, null, weight, rolls, scale);
           } else if (next.round > round) {
             mergeLive(openings, next, weight, entry.rolls + 1, scale);
           } else {
@@ -400,8 +400,9 @@ function forecastSpread(
     finishedWeightFloat += scaledFloat;
     damageWeightFloat += scaledFloat * damage;
     if (exactDamage) damageWeight += scaled * BigInt(Math.round(damage));
-    if (damage >= heroHp) fallenWeight += scaled;
   }
+  for (const bucket of heroLost.values())
+    fallenWeight += bucket.weight * pow(topRolls - bucket.rolls);
   let snappedWeight = 0n;
   let snappedDamageWeight = 0n;
   let snappedWeightFloat = 0;
