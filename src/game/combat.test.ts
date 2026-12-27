@@ -1025,8 +1025,8 @@ describe('combat traits', () => {
     it('forecasts a fight the save lets hold fractional stats', () => {
       // save.ts accepts any finite stat, so a hand-edited save can hand
       // the walk a fractional blow; BigInt(damage) once threw RangeError
-      // inside the forecast. The fight scales to whole numbers and reads
-      // the same cost in the hero's own HP.
+      // inside the forecast. The forecast now walks the same fractional
+      // HP and damage arithmetic as the played fight.
       const hero = { hp: 20.5, attack: 10, defense: 2.5, agility: 5, gold: 0 };
       const foe = { hp: 12.5, attack: 6, defense: 0, agility: 5 };
       const preview = previewCombat(hero, foe);
@@ -1038,9 +1038,41 @@ describe('combat traits', () => {
       expect(preview.lossChance).toBe(0);
     });
 
-    it('rounds a fight no power of ten can scale to whole numbers', () => {
-      // 1.2345678 is still fractional at ×1000, so the blow rounds to 1:
-      // three hero swings, two answers, 2 HP the cost.
+    it('preserves a fractional hit chance in the forecast', () => {
+      const sentry = findEntityById('floor1-west-sentry');
+      if (sentry?.kind !== 'enemy')
+        throw new Error('floor1-west-sentry missing');
+      // AGI 2.5 against the sentry's 3 lands 97.5% of the hero's swings.
+      // Any miss in the three swings the hero needs gives the sentry its
+      // third 4-HP answer, enough to fell 9 HP.
+      const preview = previewCombat(
+        { hp: 9, attack: 10, defense: 2, agility: 2.5, gold: 0 },
+        sentry.stats,
+      );
+      if (!preview.winnable) throw new Error('expected a winnable forecast');
+      expect(preview.heroHit).toBe(0.975);
+      expect(preview.lossChance).toBeCloseTo(1 - 0.975 ** 3, 10);
+      expect(hasRealLossChance(preview)).toBe(true);
+    });
+
+    it('uses the played fight’s fractional damage arithmetic in the forecast', () => {
+      const sentry = findEntityById('floor1-west-sentry');
+      if (sentry?.kind !== 'enemy')
+        throw new Error('floor1-west-sentry missing');
+      const hero = { hp: 219, attack: 2.4, defense: 2, agility: 3, gold: 0 };
+      // The played fight subtracts 2.4 − 2 as a float, so 55 blows still
+      // leave a hair of HP. It needs 56, and the sentry answers 55 times
+      // for 220 HP — always lethal at 219.
+      expect(simulateFight(hero, sentry.stats, hits).won).toBe(false);
+      expect(previewCombat(hero, sentry.stats)).toEqual({
+        winnable: false,
+        reason: 'combat-lethal',
+      });
+    });
+
+    it('rounds only the displayed mean for a fight with finer fractional stats', () => {
+      // Three hero swings leave two answers of 1.2345678, about 2.47 HP;
+      // the displayed whole-HP cost rounds that mean to 2.
       const hero = { hp: 50, attack: 10, defense: 0, agility: 5, gold: 0 };
       const foe = { hp: 30, attack: 1.2345678, defense: 0, agility: 5 };
       const preview = previewCombat(hero, foe);
