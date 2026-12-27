@@ -71,7 +71,20 @@ const guardianWest: Tile = { x: guardian.tile.x - 1, y: guardian.tile.y };
 // --- Pure projection: which labels the scene would draw inside a window --
 
 type Rect = { x: number; y: number; width: number; height: number };
-type ProjectedEnemy = { id: string; label: FightLabel; visible: boolean };
+type ProjectedEnemy = {
+  id: string;
+  label: FightLabel;
+  rect: Rect;
+  visible: boolean;
+};
+
+// Whether two rectangles overlap at all. A hidden panel reads as a 0x0
+// rect, which nothing overlaps.
+const overlaps = (a: Rect, b: Rect): boolean =>
+  a.x < b.x + b.width &&
+  a.x + a.width > b.x &&
+  a.y < b.y + b.height &&
+  a.y + a.height > b.y;
 
 // A rough width in em, enough to choose where to stand; the captures
 // re-project with the browser's own measurements before they assert.
@@ -82,6 +95,7 @@ function projectLabels(
   heroTile: Tile,
   save: GameState,
   emOf: (text: string) => number,
+  panels: Rect[],
 ): ProjectedEnemy[] {
   const strip = logStrip(view.width);
   const top = hudTop(view.width, view.height);
@@ -111,7 +125,9 @@ function projectLabels(
     if (!onScreen) continue;
     const label = fightLabel(previewCombat(save.player, entity.stats));
     const fitted = fitFightLabel(label, zoom, 1, emOf);
-    const width = fitted.fontSize * emOf(fitted.text) + 2 * fitted.padX;
+    // The box the scene draws: fitFightLabel's own width, the mockups'
+    // minimum included, so the visibility test matches what is drawn.
+    const width = fitted.width;
     const height = fitted.fontSize + 2 * fitted.padY;
     const foot = toCss({
       x: (tile.x + 0.5) * TILE_SIZE,
@@ -126,17 +142,42 @@ function projectLabels(
     projected.push({
       id: entity.id,
       label,
-      visible: insideViewport(labelRect),
+      rect: labelRect,
+      visible:
+        insideViewport(labelRect) &&
+        !panels.some((panel) => overlaps(labelRect, panel)),
     });
   }
   return projected;
 }
 
-// A free Floor 3 tile whose East Warden label sits wholly inside `view`,
-// showing as many other labelled enemies as possible. The camera
-// recentres on the hero and the zoom differs per window, so each window
-// searches its own tile.
-function findFloor3ParitySeed(view: Size): Tile {
+// The HUD panels that can cover a label: hero card, location banner,
+// quest tracker, message log and the how-to-play panel. Read live from
+// the page, so the seed search excludes exactly what is really drawn
+// over the map (a hidden panel reads as a 0x0 rect, which nothing
+// overlaps).
+function panelRects(page: Page): Promise<Rect[]> {
+  return page.evaluate(() =>
+    [
+      ...document.querySelectorAll(
+        '.hud-left, .location, .quest, .log, .how-to-play',
+      ),
+    ].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    }),
+  );
+}
+
+// A free Floor 3 tile whose East Warden label sits wholly inside `view`
+// and clear of every HUD panel, with at least two other labelled enemies
+// clear beside it — among those, the tile that exposes the most labelled
+// enemies. The camera recentres on the hero and the zoom differs per
+// window, so each window searches its own tile.
+async function findFloor3ParitySeed(page: Page, view: Size): Promise<Tile> {
+  await page.goto('/');
+  await page.locator('.hud-left').waitFor({ state: 'visible' });
+  const panels = await panelRects(page);
   const state: GameState = { ...initial, mapId: 'floor3', player: PLAN_FLOOR3 };
   let best: { tile: Tile; count: number } | null = null;
   for (let y = 0; y < MAPS.floor3.layout.length; y++) {
@@ -144,15 +185,19 @@ function findFloor3ParitySeed(view: Size): Tile {
       const tile = { x, y };
       if (!isLayoutFloor('floor3', tile)) continue;
       if (isTileBlockedByEntity(state, tile)) continue;
-      const enemies = projectLabels(view, tile, state, roughEm);
-      if (!enemies.some((e) => e.id === warden.id && e.visible)) continue;
-      const count = enemies.filter((e) => e.visible).length;
-      if (!best || count > best.count) best = { tile, count };
+      const clear = projectLabels(view, tile, state, roughEm, panels).filter(
+        (enemy) => enemy.visible,
+      );
+      if (!clear.some((enemy) => enemy.id === warden.id)) continue;
+      if (clear.length < 3) continue;
+      if (!best || clear.length > best.count) {
+        best = { tile, count: clear.length };
+      }
     }
   }
   if (!best) {
     throw new Error(
-      `no Floor 3 tile shows the East Warden at ${view.width}x${view.height}`,
+      `no Floor 3 tile shows the East Warden clear of the panels at ${view.width}x${view.height}`,
     );
   }
   return best.tile;
@@ -208,6 +253,14 @@ async function settle(page: Page): Promise<void> {
   await page.waitForTimeout(300);
 }
 
+// Shoot only what has settled: 250 ms past the prompt cards' 180 ms
+// entrance animation, and `animations: 'disabled'` so no card is caught
+// mid-step in any capture.
+async function snap(page: Page, path: string): Promise<void> {
+  await page.waitForTimeout(250);
+  await page.screenshot({ path, animations: 'disabled' });
+}
+
 // --- The index ------------------------------------------------------------
 
 type ParityEntry = {
@@ -227,9 +280,11 @@ type ParityEntry = {
   locale: 'en';
 };
 
+// One manifest per capture, named after it: every test's output dir is
+// packaged together, so a shared name would overwrite its siblings.
 function writeIndex(testInfo: TestInfo, entries: ParityEntry[]): void {
   fs.writeFileSync(
-    testInfo.outputPath('parity.json'),
+    testInfo.outputPath(entries[0]!.screenshot.replace(/\.png$/, '.json')),
     JSON.stringify(entries, null, 2),
   );
 }
@@ -265,8 +320,10 @@ function entryOf(
 // --- The captures ---------------------------------------------------------
 
 // One map capture: seed, wait for the scene, confirm the East Warden's
-// label really sits inside the viewport (projected with the browser's own
-// text widths), then screenshot and index.
+// label really sits inside the viewport and clear of the HUD panels
+// (projected with the browser's own text widths and the panels' own
+// rectangles), then screenshot and index. Returns the projection so a
+// test can pin more geometry.
 async function captureMap(
   page: Page,
   testInfo: TestInfo,
@@ -278,9 +335,10 @@ async function captureMap(
     view: Size;
     deviceScaleFactor: number;
   },
-): Promise<void> {
+): Promise<ProjectedEnemy[]> {
   await seed(page, opts.save);
   await settle(page);
+  const panels = await panelRects(page);
   const texts = [
     ...new Set(
       getActiveEntities(opts.save)
@@ -296,13 +354,13 @@ async function captureMap(
     opts.save.tile,
     opts.save,
     await textEmProbe(page, texts),
+    panels,
   );
   expect(
     enemies.find((enemy) => enemy.id === warden.id)?.visible,
-    `${warden.id} label inside the viewport`,
+    `${warden.id} label inside the viewport, clear of the panels`,
   ).toBe(true);
-  const screenshot = testInfo.outputPath(opts.name);
-  await page.screenshot({ path: screenshot });
+  await snap(page, testInfo.outputPath(opts.name));
   entries.push(
     entryOf(
       testInfo,
@@ -314,6 +372,7 @@ async function captureMap(
       'map-labels',
     ),
   );
+  return enemies;
 }
 
 // One combat-prompt capture: bump the Core Guardian from its west.
@@ -337,8 +396,7 @@ async function captureFight(
     'data-loss-chance',
     '38',
   );
-  const screenshot = testInfo.outputPath(opts.name);
-  await page.screenshot({ path: screenshot });
+  await snap(page, testInfo.outputPath(opts.name));
   entries.push(
     entryOf(
       testInfo,
@@ -374,8 +432,7 @@ async function captureShop(
     .click();
   const refusal = page.getByTestId('blocked-reason');
   await expect(refusal).toHaveAttribute('data-reason', 'not-enough-gold');
-  const screenshot = testInfo.outputPath(opts.name);
-  await page.screenshot({ path: screenshot });
+  await snap(page, testInfo.outputPath(opts.name));
   entries.push(
     entryOf(
       testInfo,
@@ -413,8 +470,7 @@ async function captureTrader(
   await page.keyboard.press('1');
   const refusal = page.getByTestId('blocked-reason');
   await expect(refusal).toHaveAttribute('data-reason', 'not-enough-gold');
-  const screenshot = testInfo.outputPath(opts.name);
-  await page.screenshot({ path: screenshot });
+  await snap(page, testInfo.outputPath(opts.name));
   entries.push(
     entryOf(
       testInfo,
@@ -435,17 +491,33 @@ test.describe('counterparts at 1440x901, deviceScaleFactor 2', () => {
   test('map labels: counterpart of 2-costs.png', async ({ page }, testInfo) => {
     test.setTimeout(60_000);
     const entries: ParityEntry[] = [];
-    // (13,7) is the tile that puts the mockup's enemy set on screen:
-    // `! 56` on the East Warden, `13 5 5` right of the hero,
+    // (13,9) is the mockup's own tile — the hero stands on the prowler's
+    // row, one above the gallery row — and it puts the mockup's enemy set
+    // on screen: `! 56` on the East Warden, `13 5 5` right of the hero,
     // `13 12 5 5 13` on the row below, two refused ✕ at the top left.
-    const tile = { x: 13, y: 7 };
-    await captureMap(page, testInfo, entries, {
+    const tile = { x: 13, y: 9 };
+    const enemies = await captureMap(page, testInfo, entries, {
       name: 'parity-map-1440x901@2x.png',
       mockup: '2-costs.png',
       save: { ...initial, mapId: 'floor3', tile, player: PLAN_FLOOR3 },
       view: { width: 1440, height: 901 },
       deviceScaleFactor: 2,
     });
+    // The mockup's two cost-label rows end at CSS y 465.5 and 657.5; the
+    // capture's must land within a couple of pixels of both (the labels'
+    // bottoms sit on their tiles' bottom edges, so the projection is
+    // exact and carries no text measurement). The refused ✕ marks stand
+    // apart from those rows, so they don't count here.
+    const rows = [
+      ...new Set(
+        enemies
+          .filter((enemy) => enemy.visible && enemy.label.tone !== 'refused')
+          .map((enemy) => enemy.rect.y + enemy.rect.height),
+      ),
+    ].sort((a, b) => a - b);
+    expect(rows).toHaveLength(2);
+    expect(Math.abs(rows[0]! - 465.5)).toBeLessThanOrEqual(3);
+    expect(Math.abs(rows[1]! - 657.5)).toBeLessThanOrEqual(3);
     writeIndex(testInfo, entries);
   });
 
@@ -470,7 +542,7 @@ test.describe('counterparts at 400x844', () => {
   test('map labels: counterpart of frame 0', async ({ page }, testInfo) => {
     test.setTimeout(60_000);
     const entries: ParityEntry[] = [];
-    const tile = findFloor3ParitySeed({ width: 400, height: 844 });
+    const tile = await findFloor3ParitySeed(page, { width: 400, height: 844 });
     await captureMap(page, testInfo, entries, {
       name: 'parity-map-400x844.png',
       mockup: 'hpa-895-small-windows-and-refusals.png frame 0',
@@ -523,7 +595,7 @@ test.describe('counterparts at 683x325', () => {
   test('map labels: counterpart of frame 1', async ({ page }, testInfo) => {
     test.setTimeout(60_000);
     const entries: ParityEntry[] = [];
-    const tile = findFloor3ParitySeed({ width: 683, height: 325 });
+    const tile = await findFloor3ParitySeed(page, { width: 683, height: 325 });
     await captureMap(page, testInfo, entries, {
       name: 'parity-map-683x325.png',
       mockup: 'hpa-895-small-windows-and-refusals.png frame 1',
