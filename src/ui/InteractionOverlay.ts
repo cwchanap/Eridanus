@@ -460,6 +460,17 @@ export class InteractionOverlay {
       this.root.contains(event.target);
     if (this.menuOpen || (onButton && event.key === 'Enter'))
       event.stopPropagation();
+    // Up and down on the travel tab must never scroll .menu-body (the
+    // arrows' browser default under a focused row), a held key included,
+    // so preventDefault comes before the repeat return. A repeat still
+    // moves nothing.
+    const direction = keyDirection(event);
+    const travelMove =
+      this.menuOpen &&
+      this.menuTab === 'travel' &&
+      !this.confirmingNewGame &&
+      (direction === 'north' || direction === 'south');
+    if (travelMove) event.preventDefault();
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key.toLowerCase() === 'm') this.toggleSound();
     if (!this.menuOpen) return;
@@ -469,7 +480,6 @@ export class InteractionOverlay {
       return;
     }
     // Left and right (or A and D) step through the tabs.
-    const direction = keyDirection(event);
     if (direction === 'west' || direction === 'east') {
       event.preventDefault();
       const step = direction === 'east' ? 1 : MENU_TABS.length - 1;
@@ -481,19 +491,13 @@ export class InteractionOverlay {
     // the tab itself Down goes to the first row and Up to the deepest.
     // Nothing on the other tabs or over the new-game question, whose
     // buttons keep their own focus.
-    if (
-      (direction !== 'north' && direction !== 'south') ||
-      this.menuTab !== 'travel' ||
-      this.confirmingNewGame
-    )
-      return;
+    if (!travelMove) return;
     const rows = [
       ...this.root.querySelectorAll<HTMLButtonElement>(
         '[data-action="travel"]:not([disabled])',
       ),
     ];
     if (rows.length === 0) return;
-    event.preventDefault();
     const current = rows.indexOf(document.activeElement as HTMLButtonElement);
     const step = direction === 'south' ? 1 : rows.length - 1;
     const next =

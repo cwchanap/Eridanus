@@ -469,16 +469,27 @@ describe('the travel tab', () => {
 
   const root = document.body.appendChild(document.createElement('div'));
   const onInput = vi.fn();
+  const toggleMuted = vi.fn();
   const overlay = new InteractionOverlay(
     root,
     onInput,
-    { muted: false, toggleMuted: vi.fn() },
+    { muted: false, toggleMuted },
     vi.fn(),
     vi.fn(),
   );
 
   const key = (name: string) =>
     window.dispatchEvent(new KeyboardEvent('keydown', { key: name }));
+  // A cancelable keydown whose defaultPrevented the test can read back.
+  const press = (name: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', {
+      key: name,
+      ...init,
+      cancelable: true,
+    });
+    window.dispatchEvent(event);
+    return event;
+  };
   const row = (mapId: string) =>
     root.querySelector<HTMLElement>(
       `[data-action="travel"][data-map-id="${mapId}"]`,
@@ -496,6 +507,7 @@ describe('the travel tab', () => {
     root.querySelector<HTMLElement>('[data-action="open-menu"]')!.click();
     travelTab().click();
     onInput.mockReset();
+    toggleMuted.mockReset();
   });
 
   it('moves from the tab: Down to the village, Up to the deepest that can be chosen', () => {
@@ -526,11 +538,41 @@ describe('the travel tab', () => {
   });
 
   it('a redraw with M keeps the focused row', () => {
-    row('floor2').focus();
+    const before = row('floor2');
+    before.focus();
     key('m');
-    expect(document.activeElement).toBe(
-      root.querySelector('[data-action="travel"][data-map-id="floor2"]'),
-    );
+    expect(toggleMuted).toHaveBeenCalledTimes(1);
+    // The redraw replaced the row's node; its replacement has the focus.
+    expect(before.isConnected).toBe(false);
+    const after = document.activeElement;
+    expect(after).not.toBe(before);
+    expect(after?.getAttribute('data-action')).toBe('travel');
+    expect(after?.getAttribute('data-map-id')).toBe('floor2');
+  });
+
+  it('a held arrow neither scrolls the body nor moves the focus', () => {
+    const village = row('village');
+    village.focus();
+    for (const name of ['ArrowDown', 'ArrowUp'] as const) {
+      const held = press(name, { repeat: true });
+      expect(held.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(village);
+    }
+  });
+
+  it('a held arrow on another tab is left to the browser, and moves nothing', () => {
+    root
+      .querySelector<HTMLElement>('[data-action="menu-tab"][data-tab="hero"]')!
+      .click();
+    const tab = document.activeElement;
+    const held = press('ArrowDown', { repeat: true });
+    expect(held.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(tab);
+  });
+
+  it('a held key acts on nothing, M included', () => {
+    press('m', { repeat: true });
+    expect(toggleMuted).not.toHaveBeenCalled();
   });
 
   it('after a jump, the closed menu keeps no focus', () => {
