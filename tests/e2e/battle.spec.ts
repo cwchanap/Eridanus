@@ -140,7 +140,7 @@ test('a missed blow shows as a miss and costs nothing', async ({ page }) => {
 });
 
 // Every blow landing costs 10 against an average of 9: with 10 HP the hero
-// goes down, and wakes in the village with nothing lost.
+// goes down, and wakes in the village a tenth of that poorer, at 9.
 test('a lost fight carries the hero back to the village', async ({ page }) => {
   await fixRolls(page, 0);
   await standBeside(page, 'floor1-gatekeeper', { hp: 10, attack: 12 });
@@ -153,10 +153,10 @@ test('a lost fight carries the hero back to the village', async ({ page }) => {
     'data-map-id',
     'village',
   );
-  await expect(page.locator('[data-stat="hp"]')).toHaveText('HP 10');
+  await expect(page.locator('[data-stat="hp"]')).toHaveText('HP 9');
   expect(await savedGame(page)).toMatchObject({
     mapId: 'village',
     defeatedEnemyIds: [],
-    player: { hp: 10 },
+    player: { hp: 9 },
   });
 });
