@@ -35,10 +35,24 @@ describe('listDestinations', () => {
   });
 
   it('each stair fact adds one floor, up to all ten', () => {
+    // Written out, not read from MAIN_STAIRS: a reordered table must fail
+    // here too, not just where listDestinations reads the same key order.
+    const ORDER: MapId[] = [
+      'village',
+      'floor1',
+      'floor2',
+      'floor3',
+      'floor4',
+      'floor5',
+      'floor6',
+      'floor7',
+      'floor8',
+      'floor9',
+      'floor10',
+    ];
     for (let reached = 1; reached <= FLOOR_IDS.length; reached++) {
       const rows = listDestinations(withFacts(reached));
-      const expected: MapId[] = ['village', ...FLOOR_IDS.slice(0, reached)];
-      if (reached < FLOOR_IDS.length) expected.push(FLOOR_IDS[reached]!);
+      const expected = ORDER.slice(0, reached + 2);
       expect(rows.map((row) => row.mapId)).toEqual(expected);
       for (const row of rows) {
         if (row.mapId === 'village') {
@@ -67,6 +81,37 @@ describe('listDestinations', () => {
       here: true,
     });
     expect(travel(landing, 'floor9')).toBeNull();
+  });
+
+  it('the first unreached floor ends the list, the here landing included', () => {
+    // Reached in normal play: the Floor 8 underpass crosses Floor 9's
+    // landing before the rift key, with floors 1-8 behind the hero.
+    const landing: GameState = {
+      ...withFacts(8),
+      mapId: 'floor9',
+      tile: { x: 1, y: 3 },
+    };
+    expect(listDestinations(landing).map((row) => row.mapId)).toEqual([
+      'village',
+      'floor1',
+      'floor2',
+      'floor3',
+      'floor4',
+      'floor5',
+      'floor6',
+      'floor7',
+      'floor8',
+      'floor9',
+    ]);
+    const floor9 = listDestinations(landing).find(
+      (row) => row.mapId === 'floor9',
+    );
+    expect(floor9).toEqual({
+      mapId: 'floor9',
+      tile: { x: 1, y: 5 },
+      reached: false,
+      here: true,
+    });
   });
 
   it('with the stair fact the landing is reached and jumps to (1,5)', () => {
@@ -122,8 +167,9 @@ describe('MAIN_STAIRS', () => {
 
   it('every destination tile is a legal place to load a save from', () => {
     const geared: GameState = { ...fresh, factIds: STAIR_FACTS };
-    for (const state of [fresh, geared]) {
-      for (const row of listDestinations(state)) {
+    // Every destination, not only the rows each hero's own list shows.
+    for (const row of listDestinations(geared)) {
+      for (const state of [fresh, geared]) {
         expect(
           isLayoutFloor(row.mapId, row.tile),
           `${row.mapId} at ${row.tile.x},${row.tile.y} must be layout floor`,
@@ -156,6 +202,32 @@ describe('travel', () => {
   it('a floor not reached cannot be entered', () => {
     expect(travel(fresh, 'floor2')).toBeNull();
     expect(travel(fresh, 'floor10')).toBeNull();
+  });
+
+  it('a jump to the village lands where a new game starts', () => {
+    const onFloor3: GameState = {
+      ...fresh,
+      mapId: 'floor3',
+      tile: { x: 10, y: 9 },
+      factIds: [
+        'village-tower-stairs-used',
+        'floor1-depth-stairs-used',
+        'floor2-depth-stairs-used',
+      ],
+    };
+    const result = travel(onFloor3, 'village');
+    expect(result?.ok).toBe(true);
+    if (!result?.ok) return;
+    expect(result.effect).toEqual({ kind: 'traveled', mapId: 'village' });
+    expect(result.state.mapId).toBe('village');
+    expect(result.state.tile).toEqual(createInitialGameState().tile);
+    expect(result.state).toEqual(
+      discoverCurrentSection({
+        ...onFloor3,
+        mapId: 'village',
+        tile: createInitialGameState().tile,
+      }),
+    );
   });
 
   it('a jump changes only the place and the section found', () => {
