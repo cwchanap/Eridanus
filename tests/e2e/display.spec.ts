@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { findEntityById } from '../../src/game/content';
+import { createInitialGameState } from '../../src/game/state';
 import type { MapId, Tile } from '../../src/game/types';
 import { TILE_SIZE } from '../../src/phaser/assets';
 import {
@@ -238,29 +239,63 @@ test.describe('at a fractional device pixel ratio', () => {
   });
 });
 
-// Four tabs and the Esc button must share the menu's header on the narrowest
-// phones, whichever language's labels they carry.
-for (const locale of ['en', 'zh-Hant', 'ja']) {
-  test(`keeps the menu's tabs and close button inside it at 320px in ${locale}`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 320, height: 640 });
-    await page.goto('/');
-    await page.evaluate(
-      (code) => localStorage.setItem('eridanus.locale', code),
-      locale,
-    );
-    await page.reload();
-    await page.locator('[data-action="open-menu"]').click();
-    await expect(page.getByTestId('menu')).toBeVisible();
+// Five tabs and the Esc button must share the menu's header from the
+// narrowest phones through the narrow end of each tab style, whichever
+// language's labels they carry; the travel list must not scroll sideways.
+// The save has every main stair used, so the Travel tab carries all eleven
+// rows — the longest list the tabs have to sit above.
+const ALL_SAVE = JSON.stringify({
+  ...createInitialGameState(),
+  factIds: [
+    'village-tower-stairs-used',
+    'floor1-depth-stairs-used',
+    'floor2-depth-stairs-used',
+    'floor3-depth-stairs-used',
+    'floor4-depth-stairs-used',
+    'floor5-depth-stairs-used',
+    'floor6-depth-stairs-used',
+    'floor7-depth-stairs-used',
+    'floor8-depth-stairs-used',
+    'floor9-depth-stairs-used',
+  ],
+});
+for (const width of [320, 360, 380, 400, 480]) {
+  for (const locale of ['en', 'zh-Hant', 'ja']) {
+    test(`keeps the menu's tabs and close button inside it at ${width}px in ${locale}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 640 });
+      await page.goto('/');
+      await page.evaluate(
+        ([code, save]) => {
+          localStorage.setItem('eridanus.locale', code);
+          localStorage.setItem('eridanus.save', save);
+        },
+        [locale, ALL_SAVE] as const,
+      );
+      await page.reload();
+      await page.locator('[data-action="open-menu"]').click();
+      await expect(page.getByTestId('menu')).toBeVisible();
+      await page.locator('[data-action="menu-tab"][data-tab="travel"]').click();
+      await expect(page.locator('[data-panel="travel"]')).toBeVisible();
 
-    const menu = await page.getByRole('dialog').boundingBox();
-    const close = await page
-      .locator('[data-action="close-menu"]')
-      .boundingBox();
-    const last = await page.getByRole('tab').last().boundingBox();
-    if (!menu || !close || !last) throw new Error('menu is not on screen');
-    expect(close.x + close.width).toBeLessThanOrEqual(menu.x + menu.width);
-    expect(last.x + last.width).toBeLessThanOrEqual(close.x);
-  });
+      const menu = await page.getByRole('dialog').boundingBox();
+      const close = await page
+        .locator('[data-action="close-menu"]')
+        .boundingBox();
+      const last = await page.getByRole('tab').last().boundingBox();
+      if (!menu || !close || !last) throw new Error('menu is not on screen');
+      expect(close.x + close.width).toBeLessThanOrEqual(menu.x + menu.width);
+      expect(last.x + last.width).toBeLessThanOrEqual(close.x);
+
+      // Eleven travel rows and nothing to scroll sideways, in the panel
+      // or the body that scrolls it.
+      for (const selector of ['.menu-body', '[data-panel="travel"]']) {
+        const over = await page
+          .locator(selector)
+          .evaluate((el) => el.scrollWidth - el.clientWidth);
+        expect(over, selector).toBeLessThanOrEqual(0);
+      }
+    });
+  }
 }
