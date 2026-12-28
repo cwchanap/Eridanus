@@ -64,6 +64,8 @@ jobs:
           fail_ci_if_error: false
 
   playwright-test:
+    # Heavy: runs on every push to main and on manual runs, not on pull requests.
+    if: ${{ github.event_name != 'pull_request' }}
     name: Playwright test
     runs-on: ubuntu-latest
     steps:
