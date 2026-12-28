@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { findEntityById } from '../game/content';
 import { createInitialGameState } from '../game/state';
@@ -31,9 +32,18 @@ const arrival = (mapId: Exclude<MapId, 'village'>) => {
   return portal.target.tile;
 };
 
-// A row's opening tag, attributes included.
-const rowTag = (html: string, mapId: string): string =>
-  html.match(new RegExp(`<button[^>]*data-map-id="${mapId}"[^>]*>`))?.[0] ?? '';
+const render = (state: GameState): ParentNode => {
+  const holder = document.createElement('div');
+  holder.innerHTML = renderTravel(state, m);
+  return holder;
+};
+const row = (holder: ParentNode, mapId: string) =>
+  holder.querySelector<HTMLButtonElement>(
+    `[data-action="travel"][data-map-id="${mapId}"]`,
+  )!;
+// The row's own note, not whichever row happens to carry it.
+const note = (holder: ParentNode, mapId: string): string =>
+  row(holder, mapId).querySelector('span')?.textContent ?? '';
 
 describe('renderTravel', () => {
   it('lists the rows in listDestinations order', () => {
@@ -44,18 +54,22 @@ describe('renderTravel', () => {
     expect(ids).toEqual(['village', 'floor1', 'floor2', 'floor3', 'floor4']);
   });
 
-  it('notes the shops on the village row, and "here" when the hero is in it', () => {
+  it('notes each row: shops on the village away, "here" where the hero stands', () => {
     const onFloor3: GameState = {
       ...withFacts(3),
       mapId: 'floor3',
       tile: arrival('floor3'),
     };
-    const html = renderTravel(onFloor3, m);
-    expect(html).toContain(`<span>${m.ui.shopsAndTrader}</span>`);
-    expect(rowTag(html, 'floor3')).toContain('data-here');
-    const home = renderTravel(fresh, m);
-    expect(rowTag(home, 'village')).toContain('data-here');
-    expect(home).toContain(`<span>${m.ui.youAreHere}</span>`);
+    const away = render(onFloor3);
+    expect(note(away, 'village')).toBe(m.ui.shopsAndTrader);
+    // A reached floor that is not here carries the empty span.
+    expect(note(away, 'floor1')).toBe('');
+    expect(note(away, 'floor3')).toBe(m.ui.youAreHere);
+    expect(row(away, 'floor3').hasAttribute('data-here')).toBe(true);
+    const home = render(fresh);
+    expect(note(home, 'village')).toBe(m.ui.youAreHere);
+    expect(row(home, 'village').hasAttribute('data-here')).toBe(true);
+    expect(note(home, 'floor1')).toBe(m.ui.notReached);
   });
 
   it('marks the Floor 9 landing here but shuts it', () => {
@@ -64,14 +78,16 @@ describe('renderTravel', () => {
       mapId: 'floor9',
       tile: { x: 1, y: 3 },
     };
-    const tag = rowTag(renderTravel(landing, m), 'floor9');
-    expect(tag).toContain('data-here');
-    expect(tag).toContain('disabled');
+    const html = render(landing);
+    expect(note(html, 'floor9')).toBe(m.ui.youAreHere);
+    expect(row(html, 'floor9').hasAttribute('data-here')).toBe(true);
+    expect(row(html, 'floor9').hasAttribute('disabled')).toBe(true);
   });
 
   it('disables a floor not reached, and only it', () => {
-    const html = renderTravel(withFacts(3), m);
-    expect(rowTag(html, 'floor4')).toContain('disabled');
-    expect(rowTag(html, 'floor3')).not.toContain('disabled');
+    const html = render(withFacts(3));
+    expect(note(html, 'floor4')).toBe(m.ui.notReached);
+    expect(row(html, 'floor4').hasAttribute('disabled')).toBe(true);
+    expect(row(html, 'floor3').hasAttribute('disabled')).toBe(false);
   });
 });

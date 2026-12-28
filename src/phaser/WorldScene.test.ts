@@ -289,14 +289,22 @@ it('answers an open prompt only on a fresh press', () => {
   scene.create();
 
   // A held key's repeats must not answer the prompt: the Enter that chose
-  // a travel row is still held when the menu closes on its refusal.
-  window.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'Enter', repeat: true }),
-  );
-  window.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'Escape', repeat: true }),
-  );
+  // a travel row is still held when the menu closes on its refusal. They
+  // stay default-prevented all the same, so a focused button cannot fire
+  // its own click.
+  const press = (key: string, repeat: boolean) => {
+    const event = new KeyboardEvent('keydown', {
+      key,
+      repeat,
+      cancelable: true,
+    });
+    window.dispatchEvent(event);
+    return event;
+  };
+  expect(press('Enter', true).defaultPrevented).toBe(true);
+  expect(press('Escape', true).defaultPrevented).toBe(true);
   expect(onInput).not.toHaveBeenCalled();
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+  const fresh = press('Enter', false);
   expect(onInput).toHaveBeenCalledWith({ kind: 'confirm' });
+  expect(fresh.defaultPrevented).toBe(true);
 });
