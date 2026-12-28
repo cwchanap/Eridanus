@@ -53,9 +53,10 @@ function arrivalTile(mapId: MapId): Tile {
 }
 
 // The list on show: the village, then the floors in order — every reached
-// floor, the floor the hero stands on (it may not be reached: the Floor 9
-// landing, here before the rift key), and the first floor not reached, the
-// dimmed next goal. Nothing later.
+// floor, and the first floor not reached, the dimmed next goal; nothing
+// later. Any unreached floor is that gap, the one the hero stands on
+// included (the Floor 9 landing, here before the rift key). A floor the
+// hero stands on beyond an earlier gap is still listed.
 export function listDestinations(state: GameState): readonly Destination[] {
   const rows: Destination[] = [
     {
@@ -70,7 +71,7 @@ export function listDestinations(state: GameState): readonly Destination[] {
     const here = state.mapId === mapId;
     const reached = isReached(state, mapId);
     if (!reached && !here && gapListed) continue;
-    gapListed ||= !reached && !here;
+    gapListed ||= !reached;
     rows.push({ mapId, tile: arrivalTile(mapId), reached, here });
   }
   return rows;
