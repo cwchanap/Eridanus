@@ -1229,6 +1229,84 @@ kbd {
   color: var(--gold-deep);
 }
 
+/* The travel tab: one row per reached floor. The pip is a diamond, gold on
+   the hero's floor and muted on a floor not reached; the focused row is
+   the one Enter will take, so only it shows its key hint. */
+.travel-hint {
+  margin: 0 0 12px;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.travel {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.travel-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.travel-row::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: var(--cyan);
+  transform: rotate(45deg);
+}
+
+.travel-row b {
+  flex: 0 0 150px;
+}
+
+.travel-row span {
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.travel-row kbd {
+  margin-left: auto;
+  visibility: hidden;
+}
+
+.travel-row[data-here]::before {
+  background: var(--gold);
+}
+
+.travel-row:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.travel-row:disabled::before {
+  background: var(--text-mute);
+}
+
+.travel-row:focus {
+  outline: none;
+  border-color: var(--gold);
+  background: rgba(230, 189, 106, 0.14);
+}
+
+.travel-row:focus kbd {
+  visibility: visible;
+}
+
 /* ---------- Invalid save ---------- */
 
 .invalid-save {
@@ -1456,9 +1534,9 @@ kbd {
   }
 }
 
-/* Four tabs and the Esc button outgrow the menu's header on the narrowest
-   phones, so tighten them there. */
-@media (max-width: 399px) {
+/* Five tabs and the Esc button outgrow the menu's header below 480, where
+   the travel rows also give up part of their name column. */
+@media (max-width: 479px) {
   .menu-head {
     gap: 6px;
     padding-inline: 8px;
@@ -1473,6 +1551,27 @@ kbd {
     padding-inline: 5px;
     font-size: 11px;
     letter-spacing: 0.06em;
+  }
+
+  .travel-row {
+    gap: 10px;
+  }
+
+  .travel-row b {
+    flex-basis: 120px;
+  }
+}
+
+/* Below 380 the tabs drop their letter spacing and most of their side
+   padding, and the rows stop reserving a name column. */
+@media (max-width: 379px) {
+  .menu-tab {
+    padding-inline: 3px;
+    letter-spacing: 0;
+  }
+
+  .travel-row b {
+    flex-basis: auto;
   }
 }
 
