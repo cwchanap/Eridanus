@@ -556,13 +556,21 @@ export function resolveCombat(
   }
   const { blows, won } = simulateFight(state.player, enemy.stats, rng);
   if (!won) {
-    // Beaten back: the hero wakes where the run began, HP and gold as they
-    // were, and the enemy stands untouched.
+    // Beaten back: the hero wakes where the run began a tenth of the HP
+    // they started the fight with poorer (rounded down, so it can never
+    // kill and costs nothing at 9 or less), gold as it was, and the enemy
+    // stands untouched.
+    const hpLost = Math.floor(state.player.hp / 10);
     const { mapId, tile } = createInitialGameState();
     return {
       ok: true,
-      state: { ...state, mapId, tile },
-      effect: { kind: 'heroDefeated', enemyId: enemy.id, blows },
+      state: {
+        ...state,
+        mapId,
+        tile,
+        player: { ...state.player, hp: state.player.hp - hpLost },
+      },
+      effect: { kind: 'heroDefeated', enemyId: enemy.id, hpLost, blows },
     };
   }
   const hp = blows[blows.length - 1]!.heroHp;

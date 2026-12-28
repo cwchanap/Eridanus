@@ -539,6 +539,7 @@ describe('combat', () => {
       ...state,
       mapId: home.mapId,
       tile: home.tile,
+      player: { ...state.player, hp: 9 },
     });
     expect(result.effect.enemyId).toBe('floor1-gatekeeper');
     expect(result.effect.blows[result.effect.blows.length - 1]).toMatchObject({
@@ -546,6 +547,60 @@ describe('combat', () => {
       heroHp: 0,
     });
   });
+
+  // The forecast refuses a fight whose average cost reaches the hero's HP,
+  // so each hero meets an enemy priced to beat exactly them: every blow
+  // landing costs them their whole HP while the average stays below it.
+  // (The foe of the 1 HP case deals half a point and strikes twice a turn,
+  // the only shape whose all-landing cost reaches 1 with an average of 0.)
+  const lostFightCases = [
+    {
+      hp: 200,
+      hpLost: 20,
+      foe: { hp: 25, attack: 105, defense: 0, agility: 5 },
+    },
+    { hp: 19, hpLost: 1, foe: { hp: 25, attack: 10, defense: 0, agility: 5 } },
+    { hp: 9, hpLost: 0, foe: { hp: 25, attack: 5, defense: 0, agility: 5 } },
+    {
+      hp: 1,
+      hpLost: 0,
+      foe: {
+        hp: 15,
+        attack: 0.5,
+        defense: 0,
+        agility: 5,
+        doubleStrike: true as const,
+      },
+    },
+  ];
+  for (const { hp, hpLost, foe } of lostFightCases) {
+    it(`costs a beaten hero at ${hp} HP ${hpLost} HP and carries them home`, () => {
+      const state = {
+        ...createInitialGameState(),
+        mapId: 'floor1' as const,
+        tile: { x: 12, y: 5 },
+        player: { hp, attack: 10, defense: 0, agility: 15, gold: 42 },
+      };
+      const bully: EnemyEntity = {
+        kind: 'enemy',
+        id: 'test-bully',
+        tile: { x: 0, y: 0 },
+        stats: foe,
+        gold: 4,
+      };
+      const result = resolveCombat(state, bully, hits);
+      expect(result.ok).toBe(true);
+      if (!result.ok || result.effect.kind !== 'heroDefeated')
+        throw new Error('expected a defeat');
+      expect(result.effect.hpLost).toBe(hpLost);
+      expect(result.state).toEqual({
+        ...state,
+        mapId: 'village',
+        tile: { x: 15, y: 10 },
+        player: { ...state.player, hp: hp - hpLost },
+      });
+    });
+  }
 
   it('calls a fight that never ends lost instead of spinning', () => {
     // Its blows do nothing and the hero's never land.
@@ -1313,7 +1368,11 @@ describe('combat traits', () => {
       { by: 'enemy', hit: true, damage: 20, heroHp: 0, enemyHp: 10 },
     ]);
     const home = createInitialGameState();
-    expect(result.state).toMatchObject({ mapId: home.mapId, tile: home.tile });
+    expect(result.state).toMatchObject({
+      mapId: home.mapId,
+      tile: home.tile,
+      player: { hp: 18 },
+    });
   });
 
   it('replays follow-up blows through resolveCombat', () => {

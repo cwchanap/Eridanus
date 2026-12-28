@@ -271,8 +271,14 @@ export type ActionEffect =
       gold: number;
       blows: readonly Blow[];
     }
-  // The enemy won: the hero is carried back to the village, HP and gold kept.
-  | { kind: 'heroDefeated'; enemyId: string; blows: readonly Blow[] }
+  // The enemy won: the hero wakes where a new game starts, a tenth of the
+  // HP the fight began with poorer (rounded down, never to zero), gold kept.
+  | {
+      kind: 'heroDefeated';
+      enemyId: string;
+      hpLost: number;
+      blows: readonly Blow[];
+    }
   | { kind: 'purchasePrompt'; shopId: string; ware: ShopWare }
   | { kind: 'purchased'; ware: ShopWare }
   | { kind: 'soldOut'; shopId: string }
