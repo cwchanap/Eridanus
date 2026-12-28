@@ -55,9 +55,7 @@ const sfx = new Sfx(window.localStorage);
 
 const overlay = new InteractionOverlay(
   uiRoot,
-  () => handleInput({ kind: 'confirm' }),
-  () => handleInput({ kind: 'cancel' }),
-  (index) => handleInput({ kind: 'choose', index }),
+  handleInput,
   sfx,
   changeLocale,
   () => startRuntime(resetGame(window.localStorage)),

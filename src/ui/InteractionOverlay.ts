@@ -5,6 +5,8 @@ import type {
   EnemyEntity,
   Entity,
   GameState,
+  InputCommand,
+  MapId,
   MapSection,
   PendingInteraction,
 } from '../game/types';
@@ -440,9 +442,7 @@ export class InteractionOverlay {
 
   constructor(
     private readonly root: HTMLElement,
-    private readonly onConfirm: () => void,
-    private readonly onCancel: () => void,
-    private readonly onChoose: (index: number) => void,
+    private readonly onInput: (input: InputCommand) => void,
     private readonly sound: SoundToggle,
     private readonly onLocaleChange: (locale: Locale) => void,
     private readonly onNewGame: () => void,
@@ -476,6 +476,31 @@ export class InteractionOverlay {
       const index = MENU_TABS.indexOf(this.menuTab);
       this.showTab(MENU_TABS[(index + step) % MENU_TABS.length]!);
     }
+    // Up and down (or W and S) move the focus between the travel tab's
+    // rows that can be chosen, skipping disabled ones and wrapping; from
+    // the tab itself Down goes to the first row and Up to the deepest.
+    // Nothing on the other tabs or over the new-game question, whose
+    // buttons keep their own focus.
+    if (
+      (direction !== 'north' && direction !== 'south') ||
+      this.menuTab !== 'travel' ||
+      this.confirmingNewGame
+    )
+      return;
+    const rows = [
+      ...this.root.querySelectorAll<HTMLButtonElement>(
+        '[data-action="travel"]:not([disabled])',
+      ),
+    ];
+    if (rows.length === 0) return;
+    event.preventDefault();
+    const current = rows.indexOf(document.activeElement as HTMLButtonElement);
+    const step = direction === 'south' ? 1 : rows.length - 1;
+    const next =
+      current === -1
+        ? rows[direction === 'south' ? 0 : rows.length - 1]!
+        : rows[(current + step) % rows.length]!;
+    next.focus();
   }
 
   // Escape opens the menu when nothing else takes it (WorldScene), or its
@@ -485,7 +510,7 @@ export class InteractionOverlay {
     if (!this.view || this.menuOpen) return;
     // A playing fight skips to its outcome, so no replay runs on under the
     // menu or into a new run. main re-renders at once, updating this.view.
-    if (this.view.battle) this.onCancel();
+    if (this.view.battle) this.onInput({ kind: 'cancel' });
     this.menuOpen = true;
     this.render(this.view);
     this.focusTab();
@@ -579,24 +604,28 @@ export class InteractionOverlay {
       const panel = this.root.querySelector(selector);
       if (panel) panel.scrollTop = this.scrollTops.get(selector) ?? 0;
     }
-    if (focused) this.root.querySelector<HTMLElement>(focused)?.focus();
+    if (this.menuOpen && focused)
+      this.root.querySelector<HTMLElement>(focused)?.focus();
     this.root
       .querySelector<HTMLButtonElement>('[data-action="confirm"]')
-      ?.addEventListener('click', () => this.onConfirm());
+      ?.addEventListener('click', () => this.onInput({ kind: 'confirm' }));
     for (const button of this.root.querySelectorAll<HTMLButtonElement>(
       '[data-action="choose"]',
     ))
       button.addEventListener('click', () =>
-        this.onChoose(Number(button.dataset.index)),
+        this.onInput({
+          kind: 'choose',
+          index: Number(button.dataset.index),
+        }),
       );
     // Closing a message is a cancel with nothing pending, like Escape.
     for (const action of ['cancel', 'dismiss'])
       this.root
         .querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
-        ?.addEventListener('click', () => this.onCancel());
+        ?.addEventListener('click', () => this.onInput({ kind: 'cancel' }));
     // Skip is a cancel mid-battle.
     onPress(this.root.querySelector('[data-action="skip"]'), () =>
-      this.onCancel(),
+      this.onInput({ kind: 'cancel' }),
     );
     this.bindMenu();
   }
@@ -616,6 +645,12 @@ export class InteractionOverlay {
     else menuButton?.addEventListener('click', () => this.openMenu());
     on('close-menu', () => this.closeMenu());
     on('menu-tab', (button) => this.showTab(button.dataset.tab as MenuTab));
+    // A chosen row closes the menu, then jumps: a refusal (a prompt is
+    // open) leaves the prompt on the map, as after a refused step.
+    on('travel', (button) => {
+      this.closeMenu();
+      this.onInput({ kind: 'travel', mapId: button.dataset.mapId as MapId });
+    });
     on('new-game', () => this.askNewGame());
     on('keep-playing', () => this.closeMenu());
     on('erase-run', () => this.startNewGame());
@@ -669,11 +704,15 @@ function onPress(button: HTMLElement | null, act: () => void): void {
 }
 
 // The control inside the menu that has focus, as a selector its
-// replacement will match after the next render.
+// replacement will match after the next render (a travel row by its map
+// id, so the rows' order can change between renders).
 function menuFocus(root: HTMLElement): string | null {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement) || !active.closest('.menu')) return null;
   if (!root.contains(active) || !active.dataset.action) return null;
   const tab = active.dataset.tab ? `[data-tab="${active.dataset.tab}"]` : '';
-  return `[data-action="${active.dataset.action}"]${tab}`;
+  const mapId = active.dataset.mapId
+    ? `[data-map-id="${active.dataset.mapId}"]`
+    : '';
+  return `[data-action="${active.dataset.action}"]${tab}${mapId}`;
 }

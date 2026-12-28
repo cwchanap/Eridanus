@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildJournalView } from '../game/journal';
 import { createInitialGameState } from '../game/state';
 import { MESSAGES } from '../i18n/messages';
-import { renderMenu, type MenuPrefs } from './MenuPanel';
+import { renderMenu, type MenuPrefs, MENU_TABS } from './MenuPanel';
 
 const m = MESSAGES.en;
 const state = createInitialGameState();
@@ -31,6 +31,18 @@ describe('renderMenu', () => {
     expect(html).toContain(
       'data-panel="items" aria-labelledby="menu-tab-items" hidden',
     );
+    expect(html).toContain(
+      'data-panel="travel" aria-labelledby="menu-tab-travel" hidden',
+    );
+  });
+
+  it('adds travel as the last tab, after notes', () => {
+    expect(MENU_TABS).toEqual(['hero', 'items', 'quests', 'notes', 'travel']);
+    const html = renderMenu(state, journal, m, prefs);
+    const order = [
+      ...html.matchAll(/data-action="menu-tab" data-tab="([a-z]+)"/g),
+    ].map((match) => match[1]);
+    expect(order).toEqual(['hero', 'items', 'quests', 'notes', 'travel']);
   });
 
   it('stays in the page, hidden, while closed', () => {
@@ -79,7 +91,7 @@ describe('renderMenu', () => {
     expect(html).toContain('data-action="erase-run"');
     // Every tab stays in the page, merely hidden, and the tabs keep their
     // selection.
-    expect(html.match(/role="tabpanel"[^>]* hidden>/g)).toHaveLength(4);
+    expect(html.match(/role="tabpanel"[^>]* hidden>/g)).toHaveLength(5);
     expect(html).toContain('data-tab="quests" aria-selected="true"');
     expect(html).toContain('data-lead="seek-warden"');
   });

@@ -262,3 +262,41 @@ it('hides fight-cost labels while a fight plays', () => {
   expect(graphics.some((box) => box.roundedRects.length > 0)).toBe(false);
   expect(texts.some((text) => text.text === '-8')).toBe(true);
 });
+
+it('answers an open prompt only on a fresh press', () => {
+  const state = createInitialGameState();
+  const pending = {
+    kind: 'purchase',
+    shopId: 'village-weapon-shop',
+    ware: {
+      itemId: 'iron-sword',
+      price: 30,
+      slot: 'weapon',
+      stat: 'attack',
+      amount: 2,
+    },
+  } as const;
+  const onInput = vi.fn();
+  const scene = new WorldScene({
+    getSession: () => ({ game: state, pending }),
+    hasMessage: () => false,
+    onInput,
+    onMenu: vi.fn(),
+    getStrike: () => null,
+  });
+  stubScene(scene);
+
+  scene.create();
+
+  // A held key's repeats must not answer the prompt: the Enter that chose
+  // a travel row is still held when the menu closes on its refusal.
+  window.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', repeat: true }),
+  );
+  window.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', repeat: true }),
+  );
+  expect(onInput).not.toHaveBeenCalled();
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+  expect(onInput).toHaveBeenCalledWith({ kind: 'confirm' });
+});
