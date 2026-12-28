@@ -76,6 +76,30 @@ async function openTravelTab(page: Page): Promise<void> {
 const row = (page: Page, mapId: string) =>
   page.locator(`[data-action="travel"][data-map-id="${mapId}"]`);
 
+// The refusal's real guarantee — not `toBeVisible`, which a scrolling
+// ancestor can satisfy for an element with 0 px in view. The reason is
+// exactly one card, the message box's own, sitting below the combat
+// prompt's card and never on its cost line, as fight-costs.spec.ts pins.
+async function expectReasonPinned(page: Page): Promise<void> {
+  const note = page.getByTestId('blocked-reason');
+  await expect(note).toHaveCount(1);
+  await expect(note).toHaveAttribute('data-reason', 'interaction-pending');
+  await expect(
+    page.locator(
+      '.message-blocked[data-testid="blocked-reason"][data-reason="interaction-pending"]',
+    ),
+  ).toHaveCount(1);
+  await expect(
+    page.locator('.encounter-cost [data-testid="blocked-reason"]'),
+  ).toHaveCount(0);
+  const card = await page.getByTestId('combat-prompt').boundingBox();
+  const reason = await note.boundingBox();
+  if (!card || !reason) throw new Error('prompt or refusal is not on screen');
+  expect(reason.y, 'refusal below the card').toBeGreaterThanOrEqual(
+    card.y + card.height - 0.5,
+  );
+}
+
 test('travel by keyboard lands the hero on the chosen floor', async ({
   page,
 }) => {
@@ -228,15 +252,7 @@ test('a held Enter cannot start the fight a refused travel left open', async ({
   await page.keyboard.down('Enter');
   await expect(page.getByTestId('menu')).toBeHidden();
   await expect(page.getByTestId('combat-prompt')).toBeVisible();
-  await expect(page.getByTestId('blocked-reason')).toHaveAttribute(
-    'data-reason',
-    'interaction-pending',
-  );
-  await expect(
-    page.locator(
-      '[data-testid="blocked-reason"][data-reason="interaction-pending"]',
-    ),
-  ).toBeVisible();
+  await expectReasonPinned(page);
   expect(await page.evaluate(() => localStorage.getItem('eridanus.save'))).toBe(
     saved,
   );
@@ -255,15 +271,7 @@ test('a held Enter cannot start the fight a refused travel left open', async ({
       );
   });
   await expect(page.getByTestId('combat-prompt')).toBeVisible();
-  await expect(page.getByTestId('blocked-reason')).toHaveAttribute(
-    'data-reason',
-    'interaction-pending',
-  );
-  await expect(
-    page.locator(
-      '[data-testid="blocked-reason"][data-reason="interaction-pending"]',
-    ),
-  ).toBeVisible();
+  await expectReasonPinned(page);
   await expect(page.getByTestId('battle')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('eridanus.save'))).toBe(
     saved,
