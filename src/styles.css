@@ -1231,7 +1231,7 @@ kbd {
   color: var(--gold-deep);
 }
 
-/* The travel tab: one row per reached floor. The pip is a diamond, gold on
+/* The travel tab: one row per destination. The pip is a diamond, gold on
    the hero's floor and muted on a floor not reached; the focused row is
    the one Enter will take, so only it shows its key hint. */
 .travel-hint {
