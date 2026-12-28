@@ -305,7 +305,9 @@ export type InputCommand =
   | Readonly<{ kind: 'confirm' }>
   // Picks the index-th offer of an open trade prompt.
   | Readonly<{ kind: 'choose'; index: number }>
-  | Readonly<{ kind: 'cancel' }>;
+  | Readonly<{ kind: 'cancel' }>
+  // Jumps from the menu to a reached floor's arrival stair (travel.ts).
+  | Readonly<{ kind: 'travel'; mapId: MapId }>;
 
 export type SessionTransition =
   | Readonly<{ ok: true; session: SessionState; effect: ActionEffect | null }>
