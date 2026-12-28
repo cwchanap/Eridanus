@@ -14,7 +14,7 @@ Fast travel also removes the only price of a lost fight, the walk back. So a los
 
 ### Where the hero can go
 
-One new Phaser-free module in `src/game/` owns the rule. It holds an ordered list of the ten **main stairs**, from the village's tower stair to the Floor 9 stair, by portal id. Everything else comes from the authored content and the save:
+One new Phaser-free module in `src/game/` owns the rule. It holds one table of the ten **main stairs**: for every map but the village, in floor order, the id of the portal that first leads there. The table is keyed by `MapId`, like `MAPS`, so a new floor does not compile until it has its stair. Everything else comes from the authored content and the save:
 
 - **Arrival tile:** the stair's own target, so reshaping a map needs no change here. The village is the exception: the hero arrives where a new game starts, near the shops.
 - **Reached:** the save holds that stair's `…-stairs-used` fact. The village always counts as reached. Nothing new is saved.
@@ -34,14 +34,22 @@ Travel is one more `InputCommand`, so it takes the same path as a step: `dispatc
 - **A fight is playing:** already handled. Opening the menu skips the replay to its outcome (HPA-896), so the jump starts from the finished fight.
 - **A floor not reached:** nothing happens. The menu never offers it, so it needs no refusal text.
 
+The overlay sends it through one `onInput` callback, as `WorldScene` already does. That callback replaces the overlay's separate confirm, cancel and choose callbacks, which only wrap `handleInput`, so the constructor goes from seven arguments to five instead of growing to eight.
+
 ### The Travel tab
 
-A fifth menu tab, rendered by its own panel file like the others. Each row is a real button with the floor's name from the `maps` table and a short note: "Shops and trader", "You are here" or "Not reached yet". A floor that can't be chosen is a disabled button.
+A fifth menu tab, last after Notes, rendered by its own panel file like the others. Each row is a real button with the floor's name from the `maps` table and at most one short note. The first that applies wins:
+
+1. "You are here" on the current map, the village included.
+2. "Not reached yet" on a floor not reached.
+3. "Shops and trader" on the village.
+
+A floor that can't be chosen is a disabled button.
 
 The chosen row is simply the focused one. The browser then gives Enter, clicking and scrolling the row into view for free, and there is no selection state to keep. The overlay adds two things:
 
 - Up/Down (or W/S) move the focus between the rows that can be chosen, and wrap around. From the tab itself, Down goes to the village and Up to the deepest floor reached.
-- A redraw, such as muting with `M`, keeps the focus on the same row.
+- A redraw, such as muting with `M`, keeps the focus on the same row. It does so only while the menu is open: the rows stay in the page, hidden, after a jump closes it, and a hidden row must not take the focus back.
 
 No row is chosen until the player presses Up or Down, so a habitual Enter on opening the tab goes nowhere.
 
@@ -50,7 +58,7 @@ No row is chosen until the player presses Up or Down, so a habitual Enter on ope
 Measured in a throwaway build. With today's styles, English is the only language that breaks: at 400 px the close button lands 41 px outside the menu, and at 320 px the last tab runs 36 px under it.
 
 - The tighter tab style that applies below 400 px now applies below 480 px. At 400 px that leaves 44 px between the last tab and the close button.
-- Below 360 px the tabs lose their letter spacing and some padding, which just fits English at 320 px. An existing e2e test covers that width.
+- Below 380 px the tabs lose their letter spacing and most of their side padding. In English that leaves 24 px at 380 px, 51 px at 360 px and 11 px at 320 px, so no width depends on a few pixels of font metrics.
 - The rows narrow their name column on the same breakpoints, so nothing scrolls sideways.
 
 ### A lost fight costs a tenth of current HP
@@ -70,8 +78,8 @@ A throwaway build of this design, run against today's code:
 - All eleven destinations work from the keyboard, and each save loads again after a reload.
 - With a fight prompt open the jump is refused and the save is unchanged. Opened mid-fight, the menu jumps from the finished fight and no replay is left running.
 - With nine rows at 683×325, the chosen row scrolls into view.
-- The five tabs and the close button fit at 320, 360, 400, 479 and 480 px in all three languages.
-- Two existing unit tests need a new expectation (the lost fight's HP, and the number of tabs), and the overlay's tests need its new callback.
+- The five tabs and the close button fit at 320, 360, 379, 380, 400, 479 and 480 px in all three languages.
+- Two existing unit tests need a new expectation (the lost fight's HP, and the number of tabs), and the overlay's tests need its new constructor.
 
 The game's art was not available there, so the build says nothing about the enemy portrait beside the defeat message.
 
