@@ -35,6 +35,7 @@ import {
 } from '../../src/phaser/camera';
 import {
   LABEL_FONT_FAMILY,
+  LABEL_STYLE,
   fightLabel,
   fitFightLabel,
 } from '../../src/phaser/labels';
@@ -489,6 +490,47 @@ async function measureTexts(
   );
 }
 
+// Count pixels close to the risky label's opaque red in a screenshot crop.
+// Decoding the shot in the page keeps PNG handling out of the test runner.
+async function countRiskyBoxPixels(page: Page, crop: Rect): Promise<number> {
+  const shot = await page.screenshot({ clip: crop });
+  return page.evaluate(
+    async ({ png, colour }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('no 2d canvas for screenshot pixels');
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      ).data;
+      const wanted = {
+        r: (colour >> 16) & 0xff,
+        g: (colour >> 8) & 0xff,
+        b: colour & 0xff,
+      };
+      let count = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (
+          Math.abs(pixels[i] - wanted.r) <= 2 &&
+          Math.abs(pixels[i + 1] - wanted.g) <= 2 &&
+          Math.abs(pixels[i + 2] - wanted.b) <= 2
+        )
+          count++;
+      }
+      return count;
+    },
+    { png: shot.toString('base64'), colour: LABEL_STYLE.risky.box },
+  );
+}
+
 // The width of each text in em, measured with WorldScene's bold 100 px
 // LABEL_FONT_FAMILY probe.
 async function textEmProbe(
@@ -718,6 +760,36 @@ test.describe('fight labels on the map', () => {
       JSON.stringify(entries, null, 2),
     );
   }
+
+  test('the Guardian badge renders at the foot of its tile', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const save = headSave(GUARDIAN_HEADLINE);
+    await seedSave(page, save);
+    await page.locator('#game canvas').waitFor({ state: 'visible' });
+    const target = projectedLabels(
+      { width: 1440, height: 900 },
+      save.tile,
+      save,
+    ).find((enemy) => enemy.id === guardian.id);
+    expect(target?.visible, 'Guardian label inside the viewport').toBe(true);
+    if (!target?.labelRect) throw new Error('Guardian label not projected');
+    const inset = Math.ceil(target.radius ?? 0);
+    const crop = {
+      x: Math.ceil(target.labelRect.x + inset),
+      y: Math.ceil(target.labelRect.y + 1),
+      width: Math.floor(target.labelRect.width - 2 * inset),
+      height: Math.floor(target.labelRect.height - 2),
+    };
+    expect(crop.width).toBeGreaterThan(0);
+    expect(crop.height).toBeGreaterThan(0);
+    await expect
+      .poll(() => countRiskyBoxPixels(page, crop), {
+        message: 'red badge pixels at the foot of the Guardian tile',
+      })
+      .toBeGreaterThan(crop.width * crop.height * 0.3);
+  });
 
   // The sprite sweep: every distinct enemy sprite, in all its hero
   // variants, plus the acceptance-3 headline capture, at one window —
