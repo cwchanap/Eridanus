@@ -48,7 +48,7 @@ export const zhHant: Messages = {
     notes: '筆記',
     noNotes: '目前還沒有任何筆記。',
     placesFound: '已發現的地點',
-    travel: '移動',
+    travel: '快速移動',
     travelHint: '移動到已到達樓層的入口樓梯。',
     youAreHere: '目前位置',
     notReached: '尚未到達',
@@ -69,7 +69,8 @@ export const zhHant: Messages = {
     interact: '走向人物、寶箱、門與樓梯，就能互動或使用。',
     fight: (enter, esc) =>
       `戰鬥前會先顯示平均的 HP 損失，攻擊落空時實際損失會有出入：按 ${enter} 開戰，按 ${esc} 退開。`,
-    menu: (esc) => `按 ${esc} 開啟選單：查看勇者、道具、任務、筆記與移動。`,
+    menu: (esc) =>
+      `按 ${esc} 開啟選單：查看勇者、道具、任務與筆記，並可快速移動。`,
     autosave: '進度會自動儲存。',
     tip: '先去和身穿青綠斗篷的守望長談談吧。',
   },

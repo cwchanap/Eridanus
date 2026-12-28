@@ -112,8 +112,8 @@ describe('CJK languages', () => {
 
 describe('parity with the reference table', () => {
   const walk = (reference: unknown, other: unknown, path: string): void => {
-    // A key that is a function in en is a function in every language, so
-    // the interpolated shapes agree even where types alone could not.
+    // Checks only that a key which is a function in en is a function in
+    // every table — not that the interpolated arguments agree.
     if (typeof reference === 'function')
       expect(typeof other, path).toBe('function');
     else if (typeof reference === 'object' && reference !== null)
