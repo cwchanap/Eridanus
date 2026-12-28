@@ -1,8 +1,15 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { findEntityById } from '../game/content';
 import { buildJournalView } from '../game/journal';
 import { createInitialGameState } from '../game/state';
-import type { WinnableCombatPreview } from '../game/types';
+import { MAIN_STAIRS } from '../game/travel';
+import type {
+  GameState,
+  InputCommand,
+  MapId,
+  WinnableCombatPreview,
+} from '../game/types';
 import { MESSAGES } from '../i18n/messages';
 import {
   InteractionOverlay,
@@ -46,15 +53,15 @@ describe('the menu', () => {
     },
   };
 
-  // Ends the battle, as main.ts does on a cancel mid-fight.
-  const onCancel = vi.fn(() => overlay.render(idle));
+  // Routes like main.ts: a cancel mid-fight ends the battle.
+  const onInput = vi.fn((input: InputCommand) => {
+    if (input.kind === 'cancel') overlay.render(idle);
+  });
   const onNewGame = vi.fn(() => overlay.render(idle));
   const root = document.body.appendChild(document.createElement('div'));
   const overlay = new InteractionOverlay(
     root,
-    vi.fn(),
-    onCancel,
-    vi.fn(),
+    onInput,
     { muted: false, toggleMuted: vi.fn() },
     vi.fn(),
     onNewGame,
@@ -136,7 +143,7 @@ describe('the menu', () => {
     const press = pointerDown({ button: 0, pointerType: 'mouse' });
     action('open-menu').dispatchEvent(press);
     expect(press.defaultPrevented).toBe(true);
-    expect(onCancel).toHaveBeenCalledOnce();
+    expect(onInput).toHaveBeenCalledWith({ kind: 'cancel' });
     expect(root.querySelector('[data-testid="battle"]')).toBeNull();
     expect(isOpen()).toBe(true);
   });
@@ -144,16 +151,16 @@ describe('the menu', () => {
   it('acts as a finger lands, and cancels the click that would follow', () => {
     for (const name of ['open-menu', 'skip']) {
       overlay.render(fighting);
-      onCancel.mockClear();
+      onInput.mockClear();
       // The touch's own pointerdown comes first and must not act as well.
       action(name).dispatchEvent(
         pointerDown({ button: 0, pointerType: 'touch' }),
       );
-      expect(onCancel).not.toHaveBeenCalled();
+      expect(onInput).not.toHaveBeenCalled();
       const touch = new Event('touchstart', { cancelable: true });
       action(name).dispatchEvent(touch);
       expect(touch.defaultPrevented).toBe(true);
-      expect(onCancel).toHaveBeenCalledOnce();
+      expect(onInput).toHaveBeenCalledWith({ kind: 'cancel' });
       expect(isOpen()).toBe(name === 'open-menu');
       if (isOpen()) action('close-menu').click();
     }
@@ -170,7 +177,7 @@ describe('the menu', () => {
   it('skips a fight from its own button too', () => {
     overlay.render(fighting);
     action('skip').click();
-    expect(onCancel).toHaveBeenCalledOnce();
+    expect(onInput).toHaveBeenCalledWith({ kind: 'cancel' });
     expect(isOpen()).toBe(false);
   });
 });
@@ -190,8 +197,6 @@ describe('the fight prompt', () => {
   const root = document.body.appendChild(document.createElement('div'));
   const overlay = new InteractionOverlay(
     root,
-    vi.fn(),
-    vi.fn(),
     vi.fn(),
     { muted: false, toggleMuted: vi.fn() },
     vi.fn(),
@@ -279,8 +284,6 @@ describe('the gold refusal', () => {
   const root = document.body.appendChild(document.createElement('div'));
   const overlay = new InteractionOverlay(
     root,
-    vi.fn(),
-    vi.fn(),
     vi.fn(),
     { muted: false, toggleMuted: vi.fn() },
     vi.fn(),
@@ -408,8 +411,6 @@ describe('the defeat message', () => {
   const overlay = new InteractionOverlay(
     root,
     vi.fn(),
-    vi.fn(),
-    vi.fn(),
     { muted: false, toggleMuted: vi.fn() },
     vi.fn(),
     vi.fn(),
@@ -433,5 +434,140 @@ describe('the defeat message', () => {
     expect(root.querySelector('[data-testid="effect"]')?.textContent).toContain(
       'HP lost: 20',
     );
+  });
+});
+
+describe('the travel tab', () => {
+  const fresh = createInitialGameState();
+  const FLOOR_IDS = Object.keys(MAIN_STAIRS) as Exclude<MapId, 'village'>[];
+
+  // The stair facts and arrival tiles, read from the authored portals.
+  const stair = (mapId: Exclude<MapId, 'village'>) => {
+    const portal = findEntityById(MAIN_STAIRS[mapId]);
+    if (portal?.kind !== 'portal' || portal.factId === undefined)
+      throw new Error(`${MAIN_STAIRS[mapId]} is not a portal with a factId`);
+    return portal;
+  };
+
+  // Floor 3 with the first three stair facts: the rows are the village,
+  // 1, 2, 3 (here) and a disabled 4.
+  const floor3: GameState = {
+    ...fresh,
+    mapId: 'floor3',
+    tile: stair('floor3').target.tile,
+    factIds: FLOOR_IDS.slice(0, 3).map((mapId) => stair(mapId).factId!),
+  };
+  const idle: OverlayView = {
+    state: floor3,
+    locale: 'en',
+    pending: null,
+    effect: null,
+    blocked: null,
+    journal: buildJournalView(floor3),
+    battle: null,
+  };
+
+  const root = document.body.appendChild(document.createElement('div'));
+  const onInput = vi.fn();
+  const overlay = new InteractionOverlay(
+    root,
+    onInput,
+    { muted: false, toggleMuted: vi.fn() },
+    vi.fn(),
+    vi.fn(),
+  );
+
+  const key = (name: string) =>
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: name }));
+  const row = (mapId: string) =>
+    root.querySelector<HTMLElement>(
+      `[data-action="travel"][data-map-id="${mapId}"]`,
+    )!;
+  const travelTab = () =>
+    root.querySelector<HTMLElement>(
+      '[data-action="menu-tab"][data-tab="travel"]',
+    )!;
+  const isOpen = () =>
+    root.querySelector<HTMLElement>('[data-testid="menu"]')?.dataset.open ===
+    'true';
+
+  beforeEach(() => {
+    overlay.render(idle);
+    root.querySelector<HTMLElement>('[data-action="open-menu"]')!.click();
+    travelTab().click();
+    onInput.mockReset();
+  });
+
+  it('moves from the tab: Down to the village, Up to the deepest that can be chosen', () => {
+    key('ArrowDown');
+    expect(document.activeElement).toBe(row('village'));
+    travelTab().focus();
+    key('ArrowUp');
+    expect(document.activeElement).toBe(row('floor3'));
+  });
+
+  it('Down past Floor 3 skips the disabled Floor 4 and wraps to the village', () => {
+    row('floor3').focus();
+    key('ArrowDown');
+    expect(document.activeElement).toBe(row('village'));
+  });
+
+  it('Up from the village wraps to Floor 3', () => {
+    row('village').focus();
+    key('ArrowUp');
+    expect(document.activeElement).toBe(row('floor3'));
+  });
+
+  it('a click on a row closes the menu and sends travel exactly once', () => {
+    row('village').click();
+    expect(onInput).toHaveBeenCalledTimes(1);
+    expect(onInput).toHaveBeenCalledWith({ kind: 'travel', mapId: 'village' });
+    expect(isOpen()).toBe(false);
+  });
+
+  it('a redraw with M keeps the focused row', () => {
+    row('floor2').focus();
+    key('m');
+    expect(document.activeElement).toBe(
+      root.querySelector('[data-action="travel"][data-map-id="floor2"]'),
+    );
+  });
+
+  it('after a jump, the closed menu keeps no focus', () => {
+    const landed: GameState = { ...floor3, mapId: 'village', tile: fresh.tile };
+    onInput.mockImplementationOnce(() =>
+      overlay.render({
+        ...idle,
+        state: landed,
+        journal: buildJournalView(landed),
+      }),
+    );
+    row('village').focus();
+    row('village').click();
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement?.closest('.menu')).toBeNull();
+  });
+
+  it('Up/Down on another tab leave the focus on the tab', () => {
+    root
+      .querySelector<HTMLElement>('[data-action="menu-tab"][data-tab="hero"]')!
+      .click();
+    const tab = root.querySelector<HTMLElement>(
+      '[data-action="menu-tab"][data-tab="hero"]',
+    )!;
+    key('ArrowDown');
+    key('ArrowUp');
+    expect(document.activeElement).toBe(tab);
+  });
+
+  it('Up/Down over the new-game question leave Keep playing focused', () => {
+    root.querySelector<HTMLElement>('[data-action="new-game"]')!.click();
+    const keep = root.querySelector<HTMLElement>(
+      '[data-action="keep-playing"]',
+    )!;
+    expect(document.activeElement).toBe(keep);
+    key('ArrowDown');
+    key('ArrowUp');
+    expect(document.activeElement).toBe(keep);
   });
 });

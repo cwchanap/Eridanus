@@ -192,17 +192,21 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     // Enter/Escape answer an open combat or purchase prompt (a trade prompt
-    // answers Escape only); with none open, either one closes the shown
-    // message (a cancel with nothing pending is a no-op that clears it), but
-    // only on a fresh press, so a held Enter that just confirmed a prompt
-    // can't auto-repeat away its result. With nothing to answer or close,
-    // Escape opens the menu and Enter is left alone. preventDefault stops a
-    // focused button from also firing its click.
+    // answers Escape only), but only on a fresh press, as the number keys
+    // already do: the Enter that chose a travel row is still held when the
+    // menu closes on its refusal, and its auto-repeats must not go on to
+    // start the fight or buy the ware. preventDefault stays unconditional,
+    // so a focused button still cannot fire its own click. With no prompt
+    // open, either key closes the shown message (a cancel with nothing
+    // pending is a no-op that clears it), also only on a fresh press, so a
+    // held Enter that just confirmed a prompt can't auto-repeat away its
+    // result. With nothing to answer or close, Escape opens the menu and
+    // Enter is left alone.
     const command = PROMPT_KEYS.get(event.key);
     if (command === undefined) return;
     if (this.deps.getSession().pending) {
       event.preventDefault();
-      this.deps.onInput(command);
+      if (!event.repeat) this.deps.onInput(command);
     } else if (event.repeat) {
       return;
     } else if (this.deps.hasMessage()) {

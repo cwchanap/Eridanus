@@ -6,8 +6,15 @@ import { ICONS } from './icons';
 import { renderItems } from './ItemsPanel';
 import { renderNotes, renderQuests } from './JournalPanel';
 import { renderHeroSheet } from './StatusPanel';
+import { renderTravel } from './TravelPanel';
 
-export const MENU_TABS = ['hero', 'items', 'quests', 'notes'] as const;
+export const MENU_TABS = [
+  'hero',
+  'items',
+  'quests',
+  'notes',
+  'travel',
+] as const;
 export type MenuTab = (typeof MENU_TABS)[number];
 
 // The overlay's own view preferences, never saved with the run: whether the
@@ -31,6 +38,8 @@ function tabLabel(tab: MenuTab, m: Messages): string {
       return m.ui.quests;
     case 'notes':
       return m.ui.notes;
+    case 'travel':
+      return m.ui.travel;
   }
 }
 
@@ -49,6 +58,8 @@ function tabBody(
       return renderQuests(journal, m);
     case 'notes':
       return renderNotes(journal, m);
+    case 'travel':
+      return renderTravel(state, m);
   }
 }
 
