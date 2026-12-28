@@ -31,6 +31,7 @@ The current floor can be chosen too, and takes the hero back to its arrival stai
 Travel is one more `InputCommand`, so it takes the same path as a step: `dispatchInput`, the rule, autosave, sound, redraw. It returns the existing `traveled` effect, which already plays the stair sound and shows no message.
 
 - **A prompt is open:** refused with the existing `interaction-pending` reason. The menu closes, and the prompt is still there with "Finish the current interaction first." below it, as after a step.
+- **Enter is still held after that refusal:** nothing more happens. Today the scene passes a held key's repeats to an open prompt, so the Enter that asked to travel would go on to start the fight or buy the ware. Enter and Escape now answer a prompt only on a fresh press, as the number keys already do.
 - **A fight is playing:** already handled. Opening the menu skips the replay to its outcome (HPA-896), so the jump starts from the finished fight.
 - **A floor not reached:** nothing happens. The menu never offers it, so it needs no refusal text.
 
@@ -103,7 +104,7 @@ This replaces the "do not add fast travel" line in the HPA-137 spec, which was w
 ## Acceptance
 
 1. The hero can jump between the village and every floor they have reached, on floors 1-10, and to no other.
-2. A jump is refused while a prompt is open, and never leaves a fight playing.
+2. A jump is refused while a prompt is open, and never leaves a fight playing. Holding Enter through the refusal doesn't answer the prompt.
 3. A lost fight takes a tenth of current HP, rounded down, and the message says how much.
 4. All five tabs and the close button fit in the menu from 320 px up, in all three languages.
 5. The Travel tab matches the mockups at 1440×900, 683×325 and 400×844.
