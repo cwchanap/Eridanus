@@ -2,6 +2,7 @@ import { findEntityById } from './content';
 import { resolveCombat } from './combat';
 import { attemptMove } from './movement';
 import { resolvePurchase, resolveTrade } from './shop';
+import { travel } from './travel';
 import type {
   ActionEffect,
   ActionResult,
@@ -49,7 +50,7 @@ export function dispatchInput(
   rng: Rng,
 ): SessionTransition {
   if (session.pending) {
-    if (input.kind === 'move')
+    if (input.kind === 'move' || input.kind === 'travel')
       return { ok: false, session, reason: 'interaction-pending' };
     if (input.kind === 'cancel')
       return { ok: true, session: { ...session, pending: null }, effect: null };
@@ -63,6 +64,17 @@ export function dispatchInput(
     };
   }
 
+  if (input.kind === 'travel') {
+    const result = travel(session.game, input.mapId);
+    // null (floor not reached): nothing happens, not even a sound.
+    if (result?.ok)
+      return {
+        ok: true,
+        session: { game: result.state, pending: null },
+        effect: result.effect,
+      };
+    return { ok: true, session, effect: null };
+  }
   if (input.kind !== 'move') return { ok: true, session, effect: null };
   const result = attemptMove(session.game, input.direction);
   if (!result.ok) return { ok: false, session, reason: result.reason };
