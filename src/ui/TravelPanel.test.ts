@@ -42,8 +42,11 @@ const row = (holder: ParentNode, mapId: string) =>
     `[data-action="travel"][data-map-id="${mapId}"]`,
   )!;
 // The row's own note, not whichever row happens to carry it.
-const note = (holder: ParentNode, mapId: string): string =>
-  row(holder, mapId).querySelector('span')?.textContent ?? '';
+const note = (holder: ParentNode, mapId: string): string => {
+  const span = row(holder, mapId).querySelector('span');
+  if (span === null) throw new Error(`no note span on ${mapId}`);
+  return span.textContent ?? '';
+};
 
 describe('renderTravel', () => {
   it('lists the rows in listDestinations order', () => {
