@@ -66,6 +66,11 @@ export const en = {
     notes: 'Notes',
     noNotes: 'Nothing noted yet.',
     placesFound: 'Places found',
+    travel: 'Travel',
+    travelHint: 'Jump to the arrival stair of any floor you have reached.',
+    youAreHere: 'You are here',
+    notReached: 'Not reached yet',
+    shopsAndTrader: 'Shops and trader',
     mute: 'Mute sound',
     unmute: 'Unmute sound',
     language: 'Language',
@@ -84,7 +89,7 @@ export const en = {
     fight: (enter: string, esc: string) =>
       `Fights show their average HP cost first; misses make the real cost vary: ${enter} to fight, ${esc} to back off.`,
     menu: (esc: string) =>
-      `${esc} opens the menu: your hero, items, quests and notes.`,
+      `${esc} opens the menu: your hero, items, quests, notes and travel.`,
     autosave: 'Progress saves automatically.',
     tip: 'Start by talking to the Warden in the teal cloak.',
   },
@@ -137,8 +142,8 @@ export const en = {
       }`,
     victory: (hpLost: number, gold: number) =>
       `Enemy defeated. HP lost: ${hpLost}.${gold > 0 ? ` Gold found: ${gold}.` : ''}`,
-    defeated:
-      'You are beaten back and wake in the village. Nothing is lost, and the enemy still stands.',
+    defeated: (hpLost: number) =>
+      `You are beaten back and wake in the village. HP lost: ${hpLost}. The enemy still stands.`,
     purchased: (item: string, stat: string, amount: number) =>
       `Equipped ${item}: ${stat} +${amount}.`,
     soldOut: 'Sold out. You already own everything I make.',

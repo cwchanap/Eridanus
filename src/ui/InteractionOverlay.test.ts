@@ -401,3 +401,37 @@ describe('the gold refusal', () => {
     expect(refused?.closest('.encounter-cost')).toBeNull();
   });
 });
+
+describe('the defeat message', () => {
+  const state = createInitialGameState();
+  const root = document.body.appendChild(document.createElement('div'));
+  const overlay = new InteractionOverlay(
+    root,
+    vi.fn(),
+    vi.fn(),
+    vi.fn(),
+    { muted: false, toggleMuted: vi.fn() },
+    vi.fn(),
+    vi.fn(),
+  );
+
+  it('renders the HP the fight cost', () => {
+    overlay.render({
+      state,
+      locale: 'en',
+      pending: null,
+      effect: {
+        kind: 'heroDefeated',
+        enemyId: 'floor1-gatekeeper',
+        hpLost: 20,
+        blows: [],
+      },
+      blocked: null,
+      journal: buildJournalView(state),
+      battle: null,
+    });
+    expect(root.querySelector('[data-testid="effect"]')?.textContent).toContain(
+      'HP lost: 20',
+    );
+  });
+});
