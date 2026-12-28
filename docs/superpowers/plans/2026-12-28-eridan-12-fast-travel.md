@@ -8,15 +8,15 @@
 
 ## Steps
 
-- [ ] **1. Travel rule.** Add the travel module in `src/game/`: the main stairs in order, the list of destinations (each with its arrival tile, whether it is reached and whether the hero is there), and the jump itself.
+- [ ] **1. Travel rule.** Add the travel module in `src/game/`: the table of main stairs keyed by map, the list of destinations (each with its arrival tile, whether it is reached and whether the hero is there), and the jump itself.
 - [ ] **2. Travel input.** Add the `travel` command to `InputCommand` and handle it in `dispatchInput`: refused while a prompt is open, nothing for a floor not reached, otherwise the existing `traveled` effect.
 - [ ] **3. Lost fight.** Take a tenth of current HP, rounded down, in `resolveCombat`, and carry the amount in the `heroDefeated` effect.
-- [ ] **4. Text.** Add the Travel tab's words, the new defeat message and the how-to-play change to all three `src/i18n` tables.
-- [ ] **5. Travel tab.** Add the tab and its panel. In the overlay, add the travel callback, Up/Down between rows, and keeping a row's focus through a redraw. Wire the callback to `handleInput` in `main.ts`.
-- [ ] **6. Styles.** Style the rows as in the mockups. Tighten the tabs below 480 px, and again below 360 px.
+- [ ] **4. Text.** Add the Travel tab's words, the new defeat message and the how-to-play change to all three `src/i18n` tables. The defeat message now takes a number, so the overlay's one use of it changes in this step too.
+- [ ] **5. Travel tab.** Replace the overlay's confirm, cancel and choose callbacks with one `onInput`, wired to `handleInput` in `main.ts`. Then add the tab, last after Notes, and its panel, Up/Down between rows, and keeping a row's focus through a redraw while the menu is open.
+- [ ] **6. Styles.** Style the rows as in the mockups. Tighten the tabs below 480 px, and again below 380 px.
 - [ ] **7. Docs.** Update `CLAUDE.md`: the Travel tab and its keys, the travel rule and the Floor 9 landing, and the price of a lost fight.
 
-Steps 1-3 have no UI and can be checked by unit tests alone. Step 3 changes the effect's shape, so its message in step 4 comes with it. Run the type check and the affected unit tests after every step.
+Steps 1-3 have no UI and can be checked by unit tests alone. Every step type-checks on its own. Run the type check and the affected unit tests after every step.
 
 ## Tests
 
@@ -27,10 +27,11 @@ Steps 1-3 have no UI and can be checked by unit tests alone. Step 3 changes the 
   - A floor not reached can't be entered.
   - On the Floor 9 landing without the main stair's fact, Floor 9 is "here" but not reached.
   - A jump changes only the place and the section found.
-- **Main stairs stay in step with the maps:** each listed portal exists, carries a fact, and leads to the next floor.
+- **Main stairs stay in step with the maps:** each entry is a portal with a fact, stands on the map before it, and leads to the map it is listed under.
 - **Session:** travel with a fight, shop or trade prompt open is refused and keeps the prompt.
 - **Lost fight:** 200 HP loses 20, 19 loses 1, and 9 and 1 lose nothing. Gold and the enemy are untouched.
-- **Overlay** (`InteractionOverlay.test.ts`, happy-dom): Up/Down skip the disabled row and wrap, a click travels and closes the menu, a redraw keeps the focused row, and Up/Down do nothing on other tabs or over the new-game question.
+- **Travel tab:** the notes follow their order. The village reads "You are here" when the hero is in it, and so does Floor 9 on its landing.
+- **Overlay** (`InteractionOverlay.test.ts`, happy-dom): Up/Down skip the disabled row and wrap, a click travels and closes the menu, a redraw keeps the focused row, nothing in the closed menu has the focus after a jump, and Up/Down do nothing on other tabs or over the new-game question.
 - **Existing tests to update:** the lost fight in `combat.test.ts` and `battle.spec.ts`, the tab count in `MenuPanel.test.ts`, and the overlay's constructor calls.
 
 Codecov wants 90% of the changed lines covered by unit tests, so check that before pushing.
@@ -45,6 +46,6 @@ An agent runs all of these, on Chromium only. Browser steps go through the Playw
 - [ ] **New e2e test, limits:** from the same save, Floor 4 is on the list but disabled, and no later floor is listed. On the Floor 9 landing without the main stair's fact, the Floor 9 row says "You are here" and is disabled.
 - [ ] **New e2e test, prompt and fight:** with a fight prompt open, a jump leaves the save unchanged and shows `interaction-pending` beside the prompt. With a fight playing, opening the menu and jumping lands on the chosen floor with the fight's outcome saved and no replay running.
 - [ ] **Lost fight, updated e2e test:** the hero wakes in the village with a tenth less HP, in the HUD and in the save. The case: HP 139, ATK 37 and DEF 35 against the Core Guardian with every blow landing, which leaves 126. The message shows the amount inside the message box, with nothing to scroll, at 1440×900, 683×325 and 400×844 in all three languages.
-- [ ] **Tabs fit:** the existing 320 px test passes with five tabs, and the same check runs at 400 px, in all three languages. The close button is inside the menu, the last tab does not touch it, and the Travel tab has nothing to scroll sideways.
+- [ ] **Tabs fit:** the existing 320 px test passes with five tabs, and the same check runs at 360, 380, 400 and 480 px, in all three languages. The last four include the narrow end of each tab style. The close button is inside the menu, the last tab does not touch it, and the Travel tab has nothing to scroll sideways.
 - [ ] **Long list:** with all ten floors reached at 683×325, pressing Up from the tab brings Floor 10's row fully into view.
 - [ ] **Mockup parity:** screenshots of the Travel tab at 1440×900, 683×325 and 400×844, with Floor 2 chosen from Floor 3, match the mockups: the same rows and notes, gold on the chosen row and on the current floor's marker, a dimmed Floor 4, and "Enter" only on the chosen row. The place names come from the `maps` table ("Starting Village", "Tower Floor 4"), where the desktop mockup shortens them.
