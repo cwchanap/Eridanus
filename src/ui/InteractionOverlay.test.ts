@@ -143,7 +143,7 @@ describe('the menu', () => {
     const press = pointerDown({ button: 0, pointerType: 'mouse' });
     action('open-menu').dispatchEvent(press);
     expect(press.defaultPrevented).toBe(true);
-    expect(onInput).toHaveBeenCalledWith({ kind: 'cancel' });
+    expect(onInput).toHaveBeenCalledExactlyOnceWith({ kind: 'cancel' });
     expect(root.querySelector('[data-testid="battle"]')).toBeNull();
     expect(isOpen()).toBe(true);
   });
@@ -160,7 +160,7 @@ describe('the menu', () => {
       const touch = new Event('touchstart', { cancelable: true });
       action(name).dispatchEvent(touch);
       expect(touch.defaultPrevented).toBe(true);
-      expect(onInput).toHaveBeenCalledWith({ kind: 'cancel' });
+      expect(onInput).toHaveBeenCalledExactlyOnceWith({ kind: 'cancel' });
       expect(isOpen()).toBe(name === 'open-menu');
       if (isOpen()) action('close-menu').click();
     }
@@ -177,7 +177,7 @@ describe('the menu', () => {
   it('skips a fight from its own button too', () => {
     overlay.render(fighting);
     action('skip').click();
-    expect(onInput).toHaveBeenCalledWith({ kind: 'cancel' });
+    expect(onInput).toHaveBeenCalledExactlyOnceWith({ kind: 'cancel' });
     expect(isOpen()).toBe(false);
   });
 });
