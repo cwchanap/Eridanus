@@ -1566,7 +1566,7 @@ kbd {
    padding, and the rows stop reserving a name column. */
 @media (max-width: 379px) {
   .menu-tab {
-    padding-inline: 3px;
+    padding-inline: 2px;
     letter-spacing: 0;
   }
 
