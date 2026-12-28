@@ -110,6 +110,25 @@ describe('CJK languages', () => {
   );
 });
 
+describe('parity with the reference table', () => {
+  const walk = (reference: unknown, other: unknown, path: string): void => {
+    // A key that is a function in en is a function in every language, so
+    // the interpolated shapes agree even where types alone could not.
+    if (typeof reference === 'function')
+      expect(typeof other, path).toBe('function');
+    else if (typeof reference === 'object' && reference !== null)
+      for (const [key, value] of Object.entries(reference))
+        walk(value, (other as Record<string, unknown>)[key], `${path}.${key}`);
+  };
+
+  it.each(['zh-Hant', 'ja'] as const)(
+    '%s keeps every en function a function',
+    (locale) => {
+      walk(MESSAGES.en, MESSAGES[locale], locale);
+    },
+  );
+});
+
 describe('pick', () => {
   it('returns the text for a known id and the fallback otherwise', () => {
     expect(pick({ a: 'A' }, 'a')).toBe('A');

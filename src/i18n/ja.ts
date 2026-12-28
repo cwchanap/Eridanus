@@ -49,6 +49,11 @@ export const ja: Messages = {
     notes: 'メモ',
     noNotes: 'まだ何もメモしていない。',
     placesFound: '見つけた場所',
+    travel: '移動',
+    travelHint: '到達した階の入口の階段へ移動する。',
+    youAreHere: '現在地',
+    notReached: '未到達',
+    shopsAndTrader: '店と取引商',
     mute: '音を消す',
     unmute: '音を出す',
     language: '言語',
@@ -66,7 +71,7 @@ export const ja: Messages = {
     fight: (enter, esc) =>
       `戦闘の前に、失うHPの平均が表示される。攻撃が外れると実際の値は変わる。${enter}で戦い、${esc}でやめる。`,
     menu: (esc) =>
-      `${esc}でメニューを開く：勇者、持ち物、クエスト、メモを確認できる。`,
+      `${esc}でメニューを開く：勇者、持ち物、クエスト、メモ、移動を確認できる。`,
     autosave: '進行状況は自動で保存される。',
     tip: 'まずは青緑のマントを着た守衛長に話しかけてみよう。',
   },
@@ -116,8 +121,8 @@ export const ja: Messages = {
       }`,
     victory: (hpLost, gold) =>
       `敵を倒した。失ったHP：${hpLost}。${gold > 0 ? `獲得ゴールド：${gold}。` : ''}`,
-    defeated:
-      '打ち負かされ、村で目を覚ました。失ったものはなく、敵はまだ立ちはだかっている。',
+    defeated: (hpLost) =>
+      `打ち負かされ、村で目を覚ました。失ったHP：${hpLost}。敵はまだ立ちはだかっている。`,
     purchased: (item, stat, amount) =>
       `${item}を装備した：${stat} +${amount}。`,
     soldOut: '売り切れだよ。うちの品はもう全部持っているね。',

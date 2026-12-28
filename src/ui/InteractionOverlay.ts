@@ -90,7 +90,7 @@ function effectMessage(effect: ActionEffect, m: Messages): Message | null {
         text: m.effects.victory(effect.hpLost, effect.gold),
       };
     case 'heroDefeated':
-      return { tag: m.tags.defeat, text: m.effects.defeated };
+      return { tag: m.tags.defeat, text: m.effects.defeated(effect.hpLost) };
     case 'purchased':
       return {
         tag: m.tags.purchased,
