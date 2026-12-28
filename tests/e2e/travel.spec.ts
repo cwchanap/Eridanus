@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { MAPS, findEntityById } from '../../src/game/content';
 import { createInitialGameState } from '../../src/game/state';
+import { MESSAGES } from '../../src/i18n/messages';
 import type { GameState, MapId } from '../../src/game/types';
 import { fixRolls, savedGame } from './journey';
 
@@ -97,12 +98,17 @@ test('travel by keyboard lands the hero on the chosen floor', async ({
       tile: { x: 1, y: 15 },
     });
   await expect(page.getByTestId('menu')).toBeHidden();
+  // The banner names the section the hero stands in: Floor 2's arrival
+  // stair (1,15) lies in the front landing and nowhere tighter.
+  const frontLanding = MESSAGES.en.sections['floor2-front-landing'];
+  await expect(page.locator('.location-area')).toHaveText(frontLanding);
 
   await page.reload();
   await expect(page.getByTestId('map-name')).toHaveAttribute(
     'data-map-id',
     'floor2',
   );
+  await expect(page.locator('.location-area')).toHaveText(frontLanding);
 });
 
 test('travel by click leaves the run as it was', async ({ page }) => {
@@ -215,6 +221,11 @@ test('a held Enter cannot start the fight a refused travel left open', async ({
     'data-reason',
     'interaction-pending',
   );
+  await expect(
+    page.locator(
+      '[data-testid="blocked-reason"][data-reason="interaction-pending"]',
+    ),
+  ).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('eridanus.save'))).toBe(
     saved,
   );
@@ -237,6 +248,11 @@ test('a held Enter cannot start the fight a refused travel left open', async ({
     'data-reason',
     'interaction-pending',
   );
+  await expect(
+    page.locator(
+      '[data-testid="blocked-reason"][data-reason="interaction-pending"]',
+    ),
+  ).toBeVisible();
   await expect(page.getByTestId('battle')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('eridanus.save'))).toBe(
     saved,
