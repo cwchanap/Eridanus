@@ -278,6 +278,11 @@ for (const width of [320, 360, 380, 400, 480]) {
       await expect(page.getByTestId('menu')).toBeVisible();
       await page.locator('[data-action="menu-tab"][data-tab="travel"]').click();
       await expect(page.locator('[data-panel="travel"]')).toBeVisible();
+      // The full list must be on show, or the overflow checks below pass
+      // vacuously on a truncated one.
+      await expect(
+        page.locator('[data-panel="travel"] [data-action="travel"]'),
+      ).toHaveCount(11);
 
       const menu = await page.getByRole('dialog').boundingBox();
       const close = await page
