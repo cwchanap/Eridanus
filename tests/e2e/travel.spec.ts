@@ -113,6 +113,13 @@ test('travel by keyboard lands the hero on the chosen floor', async ({
 
 test('travel by click leaves the run as it was', async ({ page }) => {
   await seed(page, seedA, 'floor3');
+  // The village theme rides the banner's map name alone, never the travel
+  // list's always-rendered (hidden) village row: on Floor 3 the section
+  // name keeps its cool rune light.
+  const area = page.locator('.location-area');
+  expect(await area.evaluate((el) => getComputedStyle(el).color)).not.toBe(
+    'rgb(230, 189, 106)',
+  );
   await openTravelTab(page);
   await row(page, 'village').click();
 
@@ -130,6 +137,10 @@ test('travel by click leaves the run as it was', async ({ page }) => {
       itemIds: ['iron-sword'],
       defeatedEnemyIds: ['floor1-gatekeeper'],
     });
+  // Arrived, the village glows: the section name turns gold.
+  expect(await area.evaluate((el) => getComputedStyle(el).color)).toBe(
+    'rgb(230, 189, 106)',
+  );
 });
 
 test('limits the list to the reached floors and the first gap', async ({

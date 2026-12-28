@@ -49,8 +49,10 @@
   font-style: normal;
 }
 
-/* The village glows warm; the tower floors keep the cool rune light. */
-#app:has([data-map-id='village']) {
+/* The village glows warm; the tower floors keep the cool rune light. The
+   theme keys off the banner's map name: the travel list's always-rendered
+   (hidden) village row must not light every floor. */
+#app:has([data-testid='map-name'][data-map-id='village']) {
   --glow: rgba(230, 189, 106, 0.3);
 }
 
@@ -483,7 +485,7 @@ kbd {
   color: var(--cyan);
 }
 
-#app:has([data-map-id='village']) .location-area {
+#app:has([data-testid='map-name'][data-map-id='village']) .location-area {
   color: var(--gold);
 }
 
