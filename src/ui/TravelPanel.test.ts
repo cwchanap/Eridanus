@@ -69,9 +69,12 @@ describe('renderTravel', () => {
     expect(note(away, 'floor1')).toBe('');
     expect(note(away, 'floor3')).toBe(m.ui.youAreHere);
     expect(row(away, 'floor3').hasAttribute('data-here')).toBe(true);
+    expect(row(away, 'floor3').getAttribute('aria-current')).toBe('location');
+    expect(row(away, 'floor1').hasAttribute('aria-current')).toBe(false);
     const home = render(fresh);
     expect(note(home, 'village')).toBe(m.ui.youAreHere);
     expect(row(home, 'village').hasAttribute('data-here')).toBe(true);
+    expect(row(home, 'village').getAttribute('aria-current')).toBe('location');
     expect(note(home, 'floor1')).toBe(m.ui.notReached);
   });
 

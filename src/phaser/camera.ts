@@ -4,12 +4,11 @@ export type Size = Readonly<{ width: number; height: number }>;
 export type Point = Readonly<{ x: number; y: number }>;
 
 // Screen pixels the DOM message log covers along the window's bottom
-// edge: the 116px .log panel plus #ui's bottom padding — 28px at 1024px
-// and wider, 12px below (styles.css, "Message log" and "#ui"; keep the
-// two in step).
+// edge: the 116px .log panel plus #ui's 28px bottom padding (styles.css,
+// "Message log" and "#ui"; keep the two in step).
 const WIDE_MIN_WIDTH = 1024;
 const WIDE_STRIP = 144;
-const NARROW_STRIP = 128;
+const NARROW_STRIP = 144;
 
 export function logStrip(cssWidth: number): number {
   return cssWidth >= WIDE_MIN_WIDTH ? WIDE_STRIP : NARROW_STRIP;

@@ -59,8 +59,8 @@ describe('logStrip', () => {
   it('reserves the log panel plus its grid padding, wide and narrow', () => {
     expect(logStrip(1024)).toBe(144);
     expect(logStrip(1440)).toBe(144);
-    expect(logStrip(1023)).toBe(128);
-    expect(logStrip(390)).toBe(128);
+    expect(logStrip(1023)).toBe(144);
+    expect(logStrip(390)).toBe(144);
   });
 });
 
@@ -115,7 +115,7 @@ describe('followZoom', () => {
   });
 
   it('never produces a non-positive zoom on a sliver of a window', () => {
-    expect(followZoom({ width: 640, height: 100 }, 84, 128)).toBeGreaterThan(0);
+    expect(followZoom({ width: 640, height: 100 }, 84, 144)).toBeGreaterThan(0);
   });
 });
 

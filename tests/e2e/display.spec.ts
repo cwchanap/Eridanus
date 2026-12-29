@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { findEntityById } from '../../src/game/content';
 import { createInitialGameState } from '../../src/game/state';
 import type { MapId, Tile } from '../../src/game/types';
+import { MESSAGES } from '../../src/i18n/messages';
 import { TILE_SIZE } from '../../src/phaser/assets';
 import {
   cameraCentre,
@@ -242,10 +243,13 @@ test.describe('at a fractional device pixel ratio', () => {
 // Five tabs and the Esc button must share the menu's header from the
 // narrowest phones through the narrow end of each tab style, whichever
 // language's labels they carry; the travel list must not scroll sideways.
-// The save has every main stair used, so the Travel tab carries all eleven
-// rows — the longest list the tabs have to sit above.
-const ALL_SAVE = JSON.stringify({
+// The hero is away on Floor 1 with every floor but Floor 10 reached, so the
+// longest list still carries all eleven rows while the village shows its
+// shops note and Floor 10 is the dimmed floor not reached.
+const TRAVEL_SAVE = JSON.stringify({
   ...createInitialGameState(),
+  mapId: 'floor1',
+  tile: arrival('village-to-floor1'),
   factIds: [
     'village-tower-stairs-used',
     'floor1-depth-stairs-used',
@@ -256,11 +260,10 @@ const ALL_SAVE = JSON.stringify({
     'floor6-depth-stairs-used',
     'floor7-depth-stairs-used',
     'floor8-depth-stairs-used',
-    'floor9-depth-stairs-used',
   ],
 });
 for (const width of [320, 360, 380, 400, 480]) {
-  for (const locale of ['en', 'zh-Hant', 'ja']) {
+  for (const locale of ['en', 'zh-Hant', 'ja'] as const) {
     test(`keeps the menu's tabs and close button inside it at ${width}px in ${locale}`, async ({
       page,
     }) => {
@@ -271,7 +274,7 @@ for (const width of [320, 360, 380, 400, 480]) {
           localStorage.setItem('eridanus.locale', code);
           localStorage.setItem('eridanus.save', save);
         },
-        [locale, ALL_SAVE] as const,
+        [locale, TRAVEL_SAVE] as const,
       );
       await page.reload();
       await page.locator('[data-action="open-menu"]').click();
@@ -280,9 +283,36 @@ for (const width of [320, 360, 380, 400, 480]) {
       await expect(page.locator('[data-panel="travel"]')).toBeVisible();
       // The full list must be on show, or the overflow checks below pass
       // vacuously on a truncated one.
-      await expect(
-        page.locator('[data-panel="travel"] [data-action="travel"]'),
-      ).toHaveCount(11);
+      const rows = page.locator('[data-panel="travel"] [data-action="travel"]');
+      await expect(rows).toHaveCount(11);
+      for (const row of await rows.all()) {
+        const over = await row.evaluate(
+          (el) => el.scrollWidth - el.clientWidth,
+        );
+        expect(over, 'travel row horizontal overflow').toBeLessThanOrEqual(0);
+      }
+
+      const m = MESSAGES[locale];
+      for (const [mapId, text] of [
+        ['village', m.ui.shopsAndTrader],
+        ['floor1', m.ui.youAreHere],
+        ['floor10', m.ui.notReached],
+      ] as const) {
+        const note = page.locator(
+          `[data-action="travel"][data-map-id="${mapId}"] span`,
+        );
+        await expect(note).toHaveText(text);
+        const box = await note.evaluate((el) => {
+          const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight);
+          if (!Number.isFinite(lineHeight))
+            throw new Error('note line-height is not a length');
+          return { height: el.getBoundingClientRect().height, lineHeight };
+        });
+        expect(
+          box.height,
+          `${mapId} note is at most two lines`,
+        ).toBeLessThanOrEqual(box.lineHeight * 2 + 0.5);
+      }
 
       const menu = await page.getByRole('dialog').boundingBox();
       const close = await page

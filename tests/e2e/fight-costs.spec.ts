@@ -63,6 +63,48 @@ function expectUnchanged(actual: Rect, want: Rect, label: string): void {
   ).toBeLessThanOrEqual(0.5);
 }
 
+async function expectRefusalClear(
+  page: Page,
+  prompt: Locator,
+  note: Locator,
+  cancel: Locator,
+): Promise<void> {
+  const card = await rectOf(prompt);
+  const pill = await rectOf(note);
+  const cancelRect = await rectOf(cancel);
+  const log = await rectOf(page.getByTestId('interaction'));
+  expect(pill.y, 'refusal below the card').toBeGreaterThanOrEqual(
+    card.y + card.height - 0.5,
+  );
+  expect(pill.y, 'refusal below Cancel').toBeGreaterThanOrEqual(
+    cancelRect.y + cancelRect.height - 0.5,
+  );
+  expect(pill.x, 'refusal inside the log at left').toBeGreaterThanOrEqual(
+    log.x + 15,
+  );
+  expect(
+    pill.x + pill.width,
+    'refusal inside the log at right',
+  ).toBeLessThanOrEqual(log.x + log.width - 15 + 0.5);
+  const style = await note.evaluate((el) => {
+    const pillStyle = getComputedStyle(el);
+    const text = el.querySelector('.message-text');
+    if (!text) throw new Error('refusal text missing');
+    const textStyle = getComputedStyle(text);
+    return {
+      maxWidth: pillStyle.maxWidth,
+      whiteSpace: textStyle.whiteSpace,
+      overflowX: textStyle.overflowX,
+      textOverflow: textStyle.textOverflow,
+    };
+  });
+  expect(style.maxWidth).toBe('calc(100% - 32px)');
+  expect(style.whiteSpace).toBe('nowrap');
+  expect(style.overflowX).toBe('hidden');
+  expect(style.textOverflow).toBe('ellipsis');
+  await expect(note).toBeInViewport({ ratio: 0.99 });
+}
+
 async function press(
   page: Page,
   key: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight',
@@ -262,7 +304,7 @@ for (const view of VIEWS) {
           'data-reason',
           'interaction-pending',
         );
-        await expect(note).toBeInViewport({ ratio: 0.99 });
+        await expectRefusalClear(page, prompt, note, cancel);
         expectUnchanged(await rectOf(fight), fightBefore, 'Fight');
         expectUnchanged(await rectOf(cancel), cancelBefore, 'Cancel');
       });
@@ -337,12 +379,7 @@ for (const view of VIEWS) {
         await expect(
           page.locator('.encounter-cost [data-testid="blocked-reason"]'),
         ).toHaveCount(0);
-        const cardRect = await rectOf(prompt);
-        const noteRect = await rectOf(note);
-        expect(noteRect.y, 'refusal below the card').toBeGreaterThanOrEqual(
-          cardRect.y + cardRect.height - 0.5,
-        );
-        await expect(note).toBeInViewport({ ratio: 0.99 });
+        await expectRefusalClear(page, prompt, note, leave);
 
         await leave.click();
         await expect(prompt).toHaveCount(0);
@@ -423,12 +460,7 @@ for (const view of VIEWS) {
         await expect(
           page.locator('.encounter-cost [data-testid="blocked-reason"]'),
         ).toHaveCount(0);
-        const cardRect = await rectOf(prompt);
-        const noteRect = await rectOf(note);
-        expect(noteRect.y, 'refusal below the card').toBeGreaterThanOrEqual(
-          cardRect.y + cardRect.height - 0.5,
-        );
-        await expect(note).toBeInViewport({ ratio: 0.99 });
+        await expectRefusalClear(page, prompt, note, leave);
 
         await leave.click();
         await expect(prompt).toHaveCount(0);
@@ -436,6 +468,65 @@ for (const view of VIEWS) {
     }
   });
 }
+
+test.describe('a refused input at 320x640', () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+
+  const scenarios: readonly {
+    name: string;
+    save: GameState;
+    key: 'ArrowDown' | 'ArrowRight';
+    promptTestId: string;
+  }[] = [
+    {
+      name: 'combat',
+      save: {
+        ...createInitialGameState(),
+        mapId: 'floor5',
+        tile: { x: guardian.tile.x - 1, y: guardian.tile.y },
+        player: {
+          ...createInitialGameState().player,
+          hp: 139,
+          attack: 37,
+          defense: 35,
+        },
+      },
+      key: 'ArrowRight',
+      promptTestId: 'combat-prompt',
+    },
+    {
+      name: 'purchase',
+      save: { ...createInitialGameState(), tile: { x: 11, y: 12 } },
+      key: 'ArrowDown',
+      promptTestId: 'purchase-prompt',
+    },
+    {
+      name: 'trade',
+      save: { ...createInitialGameState(), tile: { x: 9, y: 12 } },
+      key: 'ArrowDown',
+      promptTestId: 'trade-prompt',
+    },
+  ];
+
+  for (const scenario of scenarios) {
+    test(`keeps the ${scenario.name} refusal clear of the prompt`, async ({
+      page,
+    }) => {
+      await seed(page, 'en', scenario.save, scenario.save.mapId);
+      await press(page, scenario.key);
+      const prompt = page.getByTestId(scenario.promptTestId);
+      await expect(prompt).toBeVisible();
+      const cancel = prompt.locator('[data-action="cancel"]');
+      const cancelBefore = await rectOf(cancel);
+
+      await press(page, 'ArrowLeft');
+      const note = page.getByTestId('blocked-reason');
+      await expect(note).toHaveAttribute('data-reason', 'interaction-pending');
+      await expectRefusalClear(page, prompt, note, cancel);
+      expectUnchanged(await rectOf(cancel), cancelBefore, 'Cancel');
+    });
+  }
+});
 
 // A trait adds a line to the card, so this is the tallest fight prompt: with
 // a real chance to lose it must still show its last line without a scroll.
