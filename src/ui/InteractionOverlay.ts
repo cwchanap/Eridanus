@@ -211,9 +211,9 @@ function enemyTraits(
   return traits;
 }
 
-// A refused input while the prompt is open renders below the card, not
-// inside it: the card's contents and height stay fixed, so .log-body's
-// top-pinning keeps Fight/Cancel from shifting mid-prompt.
+// A refused input while the prompt is open renders after the card, not
+// inside it: styles.css puts it on the box's bottom border, in full view,
+// and Fight/Cancel never shift mid-prompt.
 function renderEncounter(
   pending: CombatPending,
   state: GameState,

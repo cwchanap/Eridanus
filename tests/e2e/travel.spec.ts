@@ -76,8 +76,8 @@ async function openTravelTab(page: Page): Promise<void> {
 const row = (page: Page, mapId: string) =>
   page.locator(`[data-action="travel"][data-map-id="${mapId}"]`);
 
-// The refusal's real guarantee — not `toBeVisible`, which a scrolling
-// ancestor can satisfy for an element with 0 px in view. The reason is
+// The refusal's real guarantee — `toBeInViewport`, not `toBeVisible`, which
+// an element scrolled 0 px into view can satisfy. The reason is
 // exactly one card, the message box's own, sitting below the combat
 // prompt's card and never on its cost line, as fight-costs.spec.ts pins.
 async function expectReasonPinned(page: Page): Promise<void> {
@@ -98,6 +98,7 @@ async function expectReasonPinned(page: Page): Promise<void> {
   expect(reason.y, 'refusal below the card').toBeGreaterThanOrEqual(
     card.y + card.height - 0.5,
   );
+  await expect(note).toBeInViewport({ ratio: 0.99 });
 }
 
 test('travel by keyboard lands the hero on the chosen floor', async ({

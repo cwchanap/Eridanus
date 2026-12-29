@@ -252,6 +252,19 @@ for (const view of VIEWS) {
             'cost line clear of the enemy stats',
           ).toBeLessThanOrEqual(stats.y + 0.5);
         }
+
+        // A refused step says why in full view, and no button moves.
+        const fightBefore = await rectOf(fight);
+        const cancelBefore = await rectOf(cancel);
+        await press(page, 'ArrowLeft');
+        const note = page.getByTestId('blocked-reason');
+        await expect(note).toHaveAttribute(
+          'data-reason',
+          'interaction-pending',
+        );
+        await expect(note).toBeInViewport({ ratio: 0.99 });
+        expectUnchanged(await rectOf(fight), fightBefore, 'Fight');
+        expectUnchanged(await rectOf(cancel), cancelBefore, 'Cancel');
       });
 
       test(`gold refusal: the smith's counter keeps its card in ${locale}`, async ({
@@ -329,6 +342,7 @@ for (const view of VIEWS) {
         expect(noteRect.y, 'refusal below the card').toBeGreaterThanOrEqual(
           cardRect.y + cardRect.height - 0.5,
         );
+        await expect(note).toBeInViewport({ ratio: 0.99 });
 
         await leave.click();
         await expect(prompt).toHaveCount(0);
@@ -414,6 +428,7 @@ for (const view of VIEWS) {
         expect(noteRect.y, 'refusal below the card').toBeGreaterThanOrEqual(
           cardRect.y + cardRect.height - 0.5,
         );
+        await expect(note).toBeInViewport({ ratio: 0.99 });
 
         await leave.click();
         await expect(prompt).toHaveCount(0);

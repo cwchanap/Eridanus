@@ -533,9 +533,8 @@ kbd {
   scrollbar-color: var(--gold-deep) transparent;
 }
 
-/* While a fight prompt is open the contents pin to the top: a refused move
-   then appends its reason below the card without re-centring it, so the
-   Fight/Cancel buttons never move mid-prompt. */
+/* While a prompt is open its card pins to the top, so its buttons never
+   move mid-prompt. */
 .log-body:has(.encounter) {
   justify-content: flex-start;
 }
@@ -640,6 +639,25 @@ kbd {
 .message-blocked .message-text::before {
   content: '✕ ';
   font-weight: 700;
+}
+
+/* The card fills the box, so a refusal under an open prompt sits on the
+   bottom border, outside the scroller like the name tag on the top one. */
+.encounter + .message-blocked {
+  position: absolute;
+  bottom: -12px;
+  left: 16px;
+  padding: 0 10px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: var(--danger);
+  background: #141a29;
+  /* On the narrowest phones it reaches Cancel, which must keep its clicks. */
+  pointer-events: none;
+}
+
+.encounter + .message-blocked .message-text {
+  font-size: 13px;
 }
 
 /* ---------- Encounter (combat prompt) ---------- */
