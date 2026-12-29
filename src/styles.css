@@ -641,23 +641,27 @@ kbd {
   font-weight: 700;
 }
 
-/* The card fills the box, so a refusal under an open prompt sits on the
-   bottom border, outside the scroller like the name tag on the top one. */
+/* The card can fill the box, so a refusal under an open prompt hangs just
+   below it, outside the scroller. The grid keeps enough bottom padding for
+   the pill; one long line ellipsizes rather than spilling out of the box. */
 .encounter + .message-blocked {
   position: absolute;
-  bottom: -12px;
+  top: calc(100% + 1px);
   left: 16px;
+  max-width: calc(100% - 32px);
   padding: 0 10px;
   border: 1px solid currentColor;
   border-radius: 999px;
   color: var(--danger);
   background: #141a29;
-  /* On the narrowest phones it reaches Cancel, which must keep its clicks. */
-  pointer-events: none;
 }
 
 .encounter + .message-blocked .message-text {
+  min-width: 0;
+  overflow: hidden;
   font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* ---------- Encounter (combat prompt) ---------- */
@@ -1388,7 +1392,7 @@ kbd {
       '.        .'
       'log      log';
     gap: 10px;
-    padding: 12px;
+    padding: 12px 12px 28px;
   }
 
   .quest {
@@ -1501,6 +1505,14 @@ kbd {
     letter-spacing: 0.1em;
   }
 
+  .travel-row span {
+    flex: 1;
+  }
+
+  .travel-row kbd {
+    display: none;
+  }
+
   .sheet-head .portrait {
     display: none;
   }
@@ -1592,6 +1604,10 @@ kbd {
 
   .travel-row b {
     flex-basis: auto;
+  }
+
+  .encounter > .portrait {
+    display: none;
   }
 }
 

@@ -16,7 +16,7 @@ export function renderTravel(state: GameState, m: Messages): string {
           : row.mapId === 'village'
             ? m.ui.shopsAndTrader
             : '';
-      const flags = `${row.here ? ' data-here' : ''}${row.reached ? '' : ' disabled'}`;
+      const flags = `${row.here ? ' data-here aria-current="location"' : ''}${row.reached ? '' : ' disabled'}`;
       return `<li><button type="button" class="travel-row" data-action="travel" data-map-id="${row.mapId}"${flags}><b>${m.maps[row.mapId]}</b><span>${note}</span><kbd aria-hidden="true">Enter</kbd></button></li>`;
     })
     .join('');
