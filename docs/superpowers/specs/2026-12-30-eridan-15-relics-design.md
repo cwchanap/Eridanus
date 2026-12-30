@@ -35,7 +35,7 @@ A new Phaser-free module in `src/game/` holds one table: each relic's id, the wa
 - **Which fight effects does this hero have?** Worked out from the owned items.
 - **Which choice is owed?** The first pair whose warden is beaten and neither of whose relics is owned.
 
-An owned relic is an item id in `itemIds`, like shop gear. The open choice is never saved, because it follows from the save. Closing the browser mid-choice therefore loses nothing, and a save already past several wardens gets its choices one at a time.
+The eight ids are a closed `RelicId` union in `types.ts`, so a relic without its text or icon doesn't compile. An owned relic is an item id in `itemIds`, like shop gear, so the content validator also rejects a ware or reward that takes a relic's id. The open choice is never saved, because it follows from the save. Closing the browser mid-choice therefore loses nothing, and a save already past several wardens gets its choices one at a time. One `createSession` function in `session.ts` starts a session from a save, with the owed choice open. `main.ts` and the e2e journeys both use it, so the rule lives in the game layer only.
 
 Swift Feather adds to the hero's AGI when it is chosen, so the hero sheet, the hit chances and the save all follow with no further code.
 
@@ -43,33 +43,34 @@ Swift Feather adds to the hero's AGI when it is chosen, so the hero sheet, the h
 
 `combat.ts` already describes a fight once, and both the real fight and the forecast walk that description. The relics go into that description, so the map labels, the prompt and the fight cannot disagree.
 
-- **The hero's stats and items travel together** into the forecast and the fight. Today callers pass only the stats, and a caller that forgot the relics would show a wrong number.
-- **"First hit" means the first blow that lands**, not the first swing. A position in the fight therefore also records whether each side's first hit is spent.
-- **Thorn Mail can finish an enemy on its own blow.** The hero wins, unless that same blow takes the hero to 0 HP: then the fight is lost. An enemy the hero can't hurt stays unwinnable, thorns or not.
+- **The hero's stats and items travel together** into the forecast and the fight, as the two fields of `GameState` that hold them. Every caller already has the state, and one that forgot the relics would show a wrong number.
+- **"First hit" means the first blow that lands**, not the first swing. A position in the fight therefore also records whether each side's first hit is spent, and the forecast only merges positions that agree on both.
+- **Thorn Mail can finish an enemy on its own blow.** Today both the fight and the forecast only look for a fallen enemy after the hero's blow, so both now look after every blow. If the same blow takes the hero to 0 HP, the fight is lost, and the replay must not fade the enemy out: it still stands. A hit that does 0 damage still costs the enemy its 3 HP. An enemy the hero can't hurt stays unwinnable, thorns or not.
 - **Giant's Bane goes by the enemy's full HP**, not what is left.
 - Percentages round down.
+- **The preview's `hitsNeeded` goes.** Only tests read it, and its formula would be wrong with relics.
 
-**Healing Moss is the one thing that gives HP back.** The forecast and the refusal rule still count only the damage the enemy deals, because the hero has to survive the fight first. The prompt's "leaves you at" and the victory message include the 2 HP. The map label doesn't.
+**Healing Moss is the one thing that gives HP back.** The forecast and the refusal rule still count only the damage the enemy deals, because the hero has to survive the fight first. The `enemyDefeated` effect carries the HP recovered in its own field, apart from the HP lost. The victory message names it, and the prompt's "leaves you at" includes it. The map label and the red cost beside the hero's HP don't.
 
 `WorldScene` keeps each enemy's label until the hero's stats change. Most relics change no stat, so it must also refresh when a relic is gained.
 
 ### The choice
 
-It is a third kind of pending interaction, beside the fight and the shop or trader prompts, and is answered by the same numbered `choose` command. It opens when the game starts or a prompt resolves with a choice owed, so it appears only after the fight's replay has ended.
+It is a fourth kind of pending interaction, beside the fight, purchase and trade prompts, and is answered by the same numbered `choose` command. It opens when the game starts or a prompt resolves with a choice owed, so it appears only after the fight's replay has ended.
 
 - Moves, travel and Escape are refused with the existing `interaction-pending` reason. Enter and other number keys do nothing.
 - The menu's button still works, so the player can check their gear before choosing.
-- Choosing plays the existing pickup sound. No new sound is needed.
+- Choosing returns a new `relicChosen` effect, which names the relic in the message box and plays the existing pickup sound.
 
-**The cards ignore clicks and taps for their first 0.6 seconds.** The second card appears exactly where the replay's Skip button was. In the throwaway build a double click on Skip picked Thorn Mail for good in every one of three tries, by mouse and by touch. A style on the cards is enough. The number keys are not affected.
+**The cards ignore clicks and taps for their first 0.6 seconds.** The second card appears exactly where the replay's Skip button was. In the throwaway build a double click on Skip picked Thorn Mail for good in every one of three tries, by mouse and by touch. The overlay keeps the time the lock ends, set once when the choice opens, next to its other view-only state. A CSS animation won't do: every redraw, such as a refused move or `M`, rebuilds the cards and would lock them again. The number keys are not affected.
 
 ### What the player sees
 
 - **Prompt:** two cards side by side in the message box, each with icon, name, effect and key. "Choose one relic" sits on the top border, with a red "The other is gone for this run". That is shorter than the first mockup's text, so that it fits phones.
 - **Small windows:** below 640 px the icon moves beside the name and the key hints go. Below 380 px the title goes too, and the red warning stays.
 - **Items tab:** a "Relics" group, first, with each relic's name and effect. Today that tab treats anything that isn't shop gear as a key item, so relics must be left out of that group.
-- **Icons:** simple placeholders, looked up by relic id in one place, so the art ticket (ERIDAN-16) only swaps files.
-- **Text:** English, Traditional Chinese and Japanese.
+- **Icons:** placeholders are inline SVGs in `icons.ts`, one map keyed by relic id, so this PR doesn't touch the DVC-tracked assets. The art ticket (ERIDAN-16) adds the PNGs and points that map at them.
+- **Text:** a `relics` table with each relic's name and effect, in English, Traditional Chinese and Japanese.
 
 ### Paying for it
 
@@ -89,8 +90,9 @@ A throwaway build of this design, run against today's code. All results use the 
 
 - **The target holds:** about 140-265 HP for a careful player with any combination. Between the two relics of a pair the average gap is 6-24 HP.
 - **The weakest combination** is Lucky Coin, Ward Stone, Thorn Mail and Giant's Bane, right at the low end. In 36 more careful runs it cleared every time, with medians of 126-145 per 12 runs. The careless player cleared none of 8 runs with it. New Game covers a stuck run.
-- **Floors 6-10** only get easier. Every combination can still finish the required route from 1 HP.
-- **Two sets that cover all eight relics** also survive every blow landing, both for the full clear and for the story: Coin, Band, Feather, Giant and Moss, Ward, Thorn, Steady. The release journeys use these.
+- **Floors 6-10 stay winnable.** Four careful heroes per combination went on from floors 1-5 with the stats and HP they had left, 20 times each: all 1,280 runs finished the required route.
+- **The two release journeys** can cover all eight relics with every blow landing: Coin, Band, Feather, Giant and Moss, Ward, Thorn, Steady both restore the village.
+- **The full clear takes Coin, Band, Feather and Giant.** It ends on 68 HP, 44 / 44, 166 gold and six trades, and its hero can finish the deep route with every blow landing. The other set can't be used there: Steady Nerve switches off the first and double strikes that the deep-floor tests check, and its hero ends on 40 / 41, too weak for that route when nothing misses.
 - **The prompt fits** at 1440×900, 683×325 and at 640, 639, 400, 360 and 320 px wide, for all four pairs in all three languages.
 
 The full unit and browser suites were not run on that build, and the game's art was not available there.
