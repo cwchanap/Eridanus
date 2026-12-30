@@ -20,16 +20,18 @@ export function logStrip(cssWidth: number): number {
 // there, under #ui's 20px padding; the hero card and quest tracker sit in
 // side columns. Below 1024px those two share a row under the banner, capped
 // at 150px and shrinking on short windows; short windows at least 640px wide
-// move them beside the banner into one 72px row instead. Panels scroll
+// move them beside the banner into one compact row instead. Panels scroll
 // inside their caps, so these are fixed for a window size.
 const BANNER = 61;
 const SHORT_MIN_WIDTH = 640;
 const SHORT_MAX_HEIGHT = 460;
+const SHORT_TOP_PADDING = 8;
+const SHORT_ROW = 61;
 
 export function hudTop(cssWidth: number, cssHeight: number): number {
   if (cssWidth >= WIDE_MIN_WIDTH) return 20 + BANNER;
   if (cssWidth >= SHORT_MIN_WIDTH && cssHeight < SHORT_MAX_HEIGHT) {
-    return 12 + 72;
+    return SHORT_TOP_PADDING + SHORT_ROW;
   }
   const row = Math.min(Math.max(cssHeight - 340, 0), 150);
   return 12 + BANNER + 10 + row;
