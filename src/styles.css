@@ -1619,16 +1619,20 @@ kbd {
 @media (min-width: 640px) and (max-width: 1023px) and (max-height: 459px) {
   #ui {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    grid-template-rows: 72px minmax(0, 1fr) auto;
+    /* 8 + 61 is 15px less than this layout's former 12 + 72: enough for
+       16px tiles at 683x325 without taking the refusal pill's room below
+       the log. camera.ts's hudTop mirrors the sum. */
+    grid-template-rows: 61px minmax(0, 1fr) auto;
     grid-template-areas:
       'left location quest'
       '.    .        .'
       'log  log      log';
+    padding-top: 8px;
   }
 
   .hud,
   .quest {
-    padding: 6px 10px;
+    padding: 4px 10px;
   }
 
   .hero .portrait,
@@ -1638,7 +1642,7 @@ kbd {
 
   .stat-chips {
     gap: 4px 6px;
-    margin-top: 4px;
+    margin-top: 2px;
   }
 
   .stat-chip {

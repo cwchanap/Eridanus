@@ -868,8 +868,14 @@ test.describe('fight labels on the map', () => {
     test.setTimeout(240_000);
     await fixRolls(page, 0);
     const entries: LabelIndexEntry[] = [];
-    await page.setViewportSize({ width: 683, height: 325 });
+    const view = { width: 683, height: 325 };
+    await page.setViewportSize(view);
     expect(labelOf(GUARDIAN_HEADLINE, guardian)).toEqual(HEADLINE_READING);
+    expect(
+      TILE_SIZE *
+        followZoom(view, hudTop(view.width, view.height), logStrip(view.width)),
+      'tile width at 683x325',
+    ).toBe(16);
 
     // The plan's wide risky label at the smallest window: the Core
     // Guardian reads `! 388` on a 16 px tile.

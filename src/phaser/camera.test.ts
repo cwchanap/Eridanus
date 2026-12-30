@@ -78,7 +78,7 @@ describe('hudTop', () => {
   });
 
   it('clears the single flanking row on short windows 640px and wider', () => {
-    expect(hudTop(683, 325)).toBe(84);
+    expect(hudTop(683, 325)).toBe(69);
     expect(hudTop(639, 325)).toBe(83);
   });
 });
