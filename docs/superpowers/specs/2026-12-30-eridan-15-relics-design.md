@@ -46,8 +46,10 @@ Swift Feather adds to the hero's AGI when it is chosen, so the hero sheet, the h
 - **The hero's stats and items travel together** into the forecast and the fight, as the two fields of `GameState` that hold them. Every caller already has the state, and one that forgot the relics would show a wrong number.
 - **"First hit" means the first blow that lands**, not the first swing. A position in the fight therefore also records whether each side's first hit is spent, and the forecast only merges positions that agree on both.
 - **Thorn Mail can finish an enemy on its own blow.** Today both the fight and the forecast only look for a fallen enemy after the hero's blow, so both now look after every blow. If the same blow takes the hero to 0 HP, the fight is lost, and the replay must not fade the enemy out: it still stands. A hit that does 0 damage still costs the enemy its 3 HP. An enemy the hero can't hurt stays unwinnable, thorns or not.
+- **Only the real fight stops when the hero falls.** The forecast keeps going past that point, as today, because it prices the whole fight: stopping early would make deadly fights look cheaper and allow some that are refused now. It ends a branch only when the enemy falls, to either side's blow, and counts it as lost if the hero's HP ran out on the way.
 - **Giant's Bane goes by the enemy's full HP**, not what is left.
-- Percentages round down.
+- **Percentages apply one after the other, each rounded down.** The hero's damage (ATK less DEF) takes Giant's Bane first, and the first hit then takes Striker's Band. Against the Floor 5 South Warden, 35 ATK deals 22, or 27 with Giant's Bane, or 40 on a first hit with both, so it falls in two hits. The balance runs used this rule.
+- **Steady Nerve also changes the prompt.** The chips that say "Strikes first" or "May strike twice" come from the same worked-out fight as the rolls, not from the enemy's authored stats, so a chip never promises a blow that can't come. Pierce stays.
 - **The preview's `hitsNeeded` goes.** Only tests read it, and its formula would be wrong with relics.
 
 **Healing Moss is the one thing that gives HP back.** The forecast and the refusal rule still count only the damage the enemy deals, because the hero has to survive the fight first. The `enemyDefeated` effect carries the HP recovered in its own field, apart from the HP lost. The victory message names it, and the prompt's "leaves you at" includes it. The map label and the red cost beside the hero's HP don't.
@@ -61,6 +63,7 @@ It is a fourth kind of pending interaction, beside the fight, purchase and trade
 - Moves, travel and Escape are refused with the existing `interaction-pending` reason. Enter and other number keys do nothing.
 - The menu's button still works, so the player can check their gear before choosing.
 - Choosing returns a new `relicChosen` effect, which names the relic in the message box and plays the existing pickup sound.
+- **An open choice takes the place of the message before it.** After a warden's fight the cards stand where the victory message would be, and with several choices owed the next cards replace the last pick's message. This is on purpose, and needs no queue or extra line: the replay has just shown the fight, the hero card shows the new HP and gold, and the Items tab lists the relic.
 
 **The cards ignore clicks and taps for their first 0.6 seconds.** The second card appears exactly where the replay's Skip button was. In the throwaway build a double click on Skip picked Thorn Mail for good in every one of three tries, by mouse and by touch. The overlay keeps the time the lock ends, set once when the choice opens, next to its other view-only state. A CSS animation won't do: every redraw, such as a refused move or `M`, rebuilds the cards and would lock them again. The number keys are not affected.
 
